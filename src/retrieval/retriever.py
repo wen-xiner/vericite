@@ -78,29 +78,47 @@ class Retriever:
             )
         return self._emb
 
+    @property
+    def granularity(self) -> str:
+        return self.config.get("granularity", "doc")
+
     def search(self, query: str, top_k: int = 5) -> list[dict]:
         return self.search_batch([query], top_k)[0]
 
     def search_batch(self, queries: list[str], top_k: int = 5) -> list[list[dict]]:
         import numpy as np
 
+        # 全文级：一篇论文有多个切片，可能同时挤进 top-k。
+        # 多取一些候选再按论文去重，保证返回的是 top_k **篇**而不是 top_k **片**。
+        fetch_k = top_k if self.granularity == "doc" else top_k * 8
         vecs = np.asarray(self.embedder.encode(queries, show_progress=False), dtype="float32")
-        scores, idxs = self.index.search(vecs, top_k)
+        scores, idxs = self.index.search(vecs, fetch_k)
 
         out: list[list[dict]] = []
         for row_scores, row_idx in zip(scores, idxs):
             hits: list[dict] = []
-            for rank, (s, i) in enumerate(zip(row_scores, row_idx), start=1):
+            seen: set[str] = set()
+            for s, i in zip(row_scores, row_idx):
                 if i < 0:
                     continue
                 m = self.meta[i]
-                hits.append({
-                    "rank": rank,
+                aid = m["arxiv_id"]
+                if aid in seen:
+                    continue          # 同一篇只留分最高的那片
+                seen.add(aid)
+                hit = {
+                    "rank": len(hits) + 1,
                     "score": float(s),
-                    "arxiv_id": m["arxiv_id"],
+                    "arxiv_id": aid,
                     "title": m["title"],
                     "primary_category": m.get("primary_category", ""),
-                })
+                }
+                if self.granularity == "chunk":
+                    hit["chunk_id"] = m.get("chunk_id")
+                    hit["chunk_idx"] = m.get("idx")
+                hits.append(hit)
+                if len(hits) >= top_k:
+                    break
             out.append(hits)
         return out
 
