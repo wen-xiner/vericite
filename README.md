@@ -15,11 +15,13 @@
 
 ```
 vericite/
-├── data/                # arXiv 原始数据、解析后的文本
+├── data/                # arXiv 原始数据、PDF 与解析产物
 │   ├── arxiv_raw.jsonl      # 论文元数据（ID/标题/摘要/作者/分类）
-│   └── raw/                 # arXiv API 原始 Atom XML 缓存
-├── corpus/              # 向量库产物 + 本地模型权重（均不入库：体积大，可由脚本重建）
-│   ├── index/               # faiss 索引 + 元数据（build_index.py 生成，CPU 约 90 秒可重建）
+│   ├── raw/                 # arXiv API 原始 Atom XML 缓存
+│   └── pdfs/                # 143 篇原文 PDF（约 500MB，不入库，可由 fetch_pdfs.py 重下）
+├── corpus/              # 向量库产物 + 全文切片 + 本地模型权重（均不入库）
+│   ├── index/               # faiss 索引 + 元数据（摘要级 / 全文级两档）
+│   ├── fulltext/            # PDF 解析后的切片（parse_pdfs.py 生成）
 │   └── models/bge-m3/       # 本地嵌入模型权重（约 2.3GB，走 hf-mirror 下载）
 ├── eval/                # 评测集
 │   ├── schema.json          # 单条记录的结构定义（字段/枚举/标签期望）
@@ -27,9 +29,9 @@ vericite/
 │   └── v1/                  # 评测集 v1 产物
 ├── src/
 │   ├── common/          # 共用工具（LLM 客户端 / 语料访问 / 文本工具 / arXiv 接口）
-│   ├── ingest/          # arXiv 拉取 + PDF 解析
-│   ├── retrieval/       # 嵌入 + 检索
-│   ├── generation/      # LLM 问答 + Prompt 模板 + baseline 答题器
+│   ├── ingest/          # arXiv 元数据拉取（fetch_arxiv）+ PDF 下载解析（fetch_pdfs / parse_pdfs）
+│   ├── retrieval/       # 嵌入封装 + 索引构建（build_index）+ 向量召回（retriever）
+│   ├── generation/      # LLM 问答 + Prompt 模板 + 纯 LLM 答题器（baseline_llm）+ RAG 答题器（rag_llm）
 │   ├── detection/       # 幻觉检测三层
 │   └── experiments/     # 评测运行器（跑指标表）
 └── experiments/         # 实验记录（配置+结果+核验缓存）
@@ -316,16 +318,16 @@ python src/experiments/judge_title_pairs.py --summary    # 只看与人工的一
 
 ## 知识库与检索
 
-### 当前档位：摘要级（document-level）
+设了**两档粒度**，对应第 4.4 节消融实验的一维：
 
-语料 143 篇（`data/arxiv_raw.jsonl`），**一个文档单元 = 一篇论文**，向量取自「标题 + 摘要」。
-链路：`build_index.py` 编码入库 → `retriever.py` 向量召回。产物落 `corpus/index/<tag>/`
-（`index.faiss` + `meta.jsonl` + `config.json`；config 里记了**语料 sha256**，保证指标能溯源到具体一版语料）。
+| 档位 | 文档单元 | 向量文本 | 索引 tag | 状态 |
+|---|---|---|---|---|
+| **摘要级** `doc` | 一篇论文 | 标题 + 摘要 | `bge-m3-title_abstract` | ✅ 已建、已评估 |
+| **全文级** `chunk` | 一个切片 | 论文标题 + 切片正文 | `bge-m3-fulltext` | ✅ 已建、已评估 |
 
-**为什么先做摘要级、不先解析 PDF**：`eval/v1` 的 400 条题里，250 道正常题的证据字段带
-`verification.evidence_verbatim_in_abstract = True`（2026-09-23 全量核实：250 条全为 True，
-另抽 60 条做英文片段-摘要子串比对，**60/60 命中**）—— **出题粒度本来就是摘要**。
-所以先把「召回 → 生成 → 三层检测」端到端跑通，全文级 PDF 解析留作对照实验。
+链路：`fetch_pdfs.py`（下载）→ `parse_pdfs.py`（解析切分）→ `build_index.py`（编码入库）→
+`retriever.py`（向量召回）。产物落 `corpus/index/<tag>/`（`index.faiss` + `meta.jsonl` +
+`config.json`；config 记了**语料 sha256**，保证指标能溯源到具体一版语料）。
 
 ### 技术选型（2026-09-23 定）
 
@@ -334,9 +336,42 @@ python src/experiments/judge_title_pairs.py --summary    # 只看与人工的一
 | 嵌入模型 | `BAAI/bge-m3`（1024 维） | **必须多语言**——评测问句是中文、语料是英文，纯 en / 纯 zh 模型都不适用 |
 | 向量库 | `faiss-cpu`（`IndexFlatIP`） | 向量已 L2 归一化，内积即余弦；大纲点名的可选项之一 |
 | 模型来源 | `corpus/models/bge-m3/`（本地目录） | `huggingface.co` 直连超时，权重走 `hf-mirror.com` 下到本地 |
-| PDF 解析 | **暂未启用** | 本机无 Docker / 无 Java，GROBID 跑不起来；预留 pdfplumber 路线 |
+| PDF 解析 | **pdfplumber**（替代 GROBID） | 本机无 Docker / 无 Java，GROBID 跑不起来（工程约束下的降级，见下） |
 
-### 召回结果（摘要级，top-k = 10）
+### PDF 解析：为什么没用 GROBID，以及一个必须绕开的坑
+
+大纲原写「GROBID 优先 / pdfplumber 回退」。本机实测**无 Docker、无 Java**，而 GROBID 必须跑在
+容器或本地 Java 服务里 → **GROBID 在本环境不可用**，直接用 pdfplumber。这是工程约束下的降级：
+GROBID 能识别章节结构（title/abstract/section/body/reference），pdfplumber 只能出连续文本流。
+论文里要写明这个取舍。
+
+> 🚨 **pdfplumber 默认会大面积丢词间空格，必须显式调 `x_tolerance`。**
+> 2026-10-10 实测：默认参数下 arXiv 紧排模板抽出来是
+> `LargeLanguageModels(LLMs)oftenproduce`、`TeagueMcMillan∗†` —— bge-m3 看到的是**不存在的长词**。
+> 改成 `x_tolerance=1.5, y_tolerance=3` 后恢复正常（`Large Language Models (LLMs) of`）。
+> 这直接决定嵌入质量，不是可有可无的调参。
+
+切分策略：字符窗口滑动 `size=1000 / overlap=200`，优先在段落/句子边界断开。
+清理只做轻量处理（丢页码行、丢 `[n]` 参考文献行、合并硬换行），**不过度加工**——
+保留原文才能让切分粒度的差异被实验测出来。
+
+### 召回结果
+
+**摘要级**（top-k = 10）：
+
+| 指标 | 值 |
+|---|---|
+| Recall@1 | **93.2%** |
+| Recall@3 | 97.4% |
+| Recall@5 | 97.7% |
+| Recall@10 | 98.2% |
+| MRR | 0.9535 |
+| 正常题 | **248/250 = 99.2%** |
+
+**全文级**（top-k = 10）：见 `experiments/retrieval/recall_fulltext.json`。
+
+（统计口径 = 340 条带 `gold_arxiv_ids` 的题；60 条伪文献题没有金标来源，不参与召回评估。
+全文级召回按论文去重后返回 top-k **篇**，避免同一篇的多个切片挤占名额。）
 
 | 指标 | 值 |
 |---|---|
@@ -350,12 +385,12 @@ python src/experiments/judge_title_pairs.py --summary    # 只看与人工的一
 （统计口径 = 340 条带 `gold_arxiv_ids` 的题；60 条伪文献题没有金标来源，不参与召回评估。
 原始结果见 `experiments/retrieval/recall_abstract.json`。）
 
-> ⚠️ **这个高召回不能用来论证「检索策略好」。** 出题证据的粒度是摘要，知识库的粒度也是摘要，
+> ⚠️ **摘要级的高召回不能用来论证「检索策略好」。** 出题证据的粒度是摘要，知识库的粒度也是摘要，
 > 两者同源 → 检索天然偏易，Recall@1 93% 是**装置造成的天花板效应**，不是模型/检索器的功劳。
-> 要论证切分粒度、top-k、重排序的优劣，必须上**全文级知识库**做对照。
-> 这一条必须写进论文，否则就是拿装置的假象冒充结论。
+> 这正是要建**全文级**这一档的原因：只有它能让切分粒度、top-k 的差异显出来。
+> 两档的数字对比才是第 4.4 节能站住的证据。
 
-未召回的 6 条（逐条留痕在结果 JSON 的 `misses` 里）：2 条正常题（`N-0097` / `N-0195`）
+摘要级未召回的 6 条（逐条留痕在结果 JSON 的 `misses` 里）：2 条正常题（`N-0097` / `N-0195`）
 + 4 条 `trap_mismatch`。「张冠李戴」题召回的不是 gold —— 这**符合该题型的设计**：
 问题描述的是 A 的内容却指向 B，按内容召回自然会命中 A。
 
@@ -368,8 +403,13 @@ env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
 
 # 2. 模型权重下到 corpus/models/bge-m3/（约 2.3GB，huggingface.co 直连不通，走 hf-mirror）
 
-# 3. 建索引（143 篇摘要，CPU 约 90 秒）
-python src/retrieval/build_index.py
+# 3a. 建摘要级索引（143 篇，CPU 约 90 秒）
+python src/retrieval/build_index.py --granularity doc
+
+# 3b. 建全文级索引（先下 PDF 再解析切分）
+python src/ingest/fetch_pdfs.py                      # 143 篇，约 500MB，零 API 费用
+python src/ingest/parse_pdfs.py                      # pdfplumber 解析 + 切分
+python src/retrieval/build_index.py --granularity chunk
 
 # 4. 召回评估（Recall@k / MRR，按题型分组）
 python src/retrieval/retriever.py --eval --top-k 10 \
@@ -460,11 +500,15 @@ temperature 0.2、同一套 system prompt（仅"是否追加诚实性约束"不�
 - [x] 知识库构建（**摘要级**）：143 篇语料向量化入库（`BAAI/bge-m3` + `faiss-cpu`）
 - [x] 向量召回（top-k）：Recall@1 93.2% / Recall@5 97.7% / MRR 0.9535（摘要级，
   结果见 `experiments/retrieval/recall_abstract.json`；**含装置局限说明**，见"知识库与检索"）
-- [ ] 知识库构建（**全文级**）：PDF 拉取解析 + 切分，与摘要级做对照
-  —— 摘要级召回偏高是装置所致，**论证检索策略优劣必须靠全文级这一档**
+- [x] 知识库构建（**全文级**）：143 篇 PDF 下载 + pdfplumber 解析切分 + 向量入库
+  （`fetch_pdfs.py` / `parse_pdfs.py`；README 记了 `x_tolerance` 丢空格这个坑）
+- [ ] **RAG 问答链路**（检索材料注入 prompt + 生成）
+  —— 代码已就绪（`src/generation/rag_llm.py`），dry-run 验证通过（top-1 全部命中 gold），
+  **等 LLM 预算到位后跑全量 400 条**
+- [ ] RAG 与纯 LLM 对比（第 4.3 节）：纯 LLM 基线已有（幻觉率 71.2%），RAG 侧待跑
+  —— ⚠️ 陷阱题不做特殊处理（方案甲），T1 的部分优势来自"检索没找到"这个信号本身，论文须拆开谈
+- [ ] 消融实验（第 4.4 节）：切分粒度（摘要级 / 全文级）× top-k × 重排序
 - [ ] 重排序
-- [ ] RAG 问答链路（检索材料注入 prompt + 生成）
-- [ ] RAG 与纯 LLM 对比、消融实验（切分粒度 / top-k / 重排序）
 - [ ] Web 演示层
 - [ ] 开题报告与论文各章
 
