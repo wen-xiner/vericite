@@ -1,17 +1,30 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useManuscriptStore } from '@/stores/manuscripts'
 
 const router = useRouter()
+const store = useManuscriptStore()
 
 const phase = ref('idle') // idle | parsing | done
 const result = ref(null)
 
+/** 解析结果直接取演示稿件的真实条目，避免页面上的数字跟后面的列表对不上 */
+const stats = computed(() => {
+  const ms = store.byId('A-0142')
+  const all = ms?.entries || []
+  const ok = all.filter((e) => e.parseStatus === 'ok').length
+  const citations = (ms?.paragraphs || []).reduce(
+    (n, p) => n + (p.text.match(/\[\[\d+\]\]/g) || []).length,
+    0
+  )
+  return { total: all.length, ok, failed: all.length - ok, citations, paragraphs: ms?.paragraphs?.length || 0 }
+})
+
 function simulatePick() {
   phase.value = 'parsing'
   window.setTimeout(() => {
-    // 假数据：8 条解析成功、2 条解析失败、正文中定位到 12 处引用位置
-    result.value = { total: 10, ok: 8, failed: 2, citations: 12, paragraphs: 3 }
+    result.value = { ...stats.value }
     phase.value = 'done'
   }, 900)
 }

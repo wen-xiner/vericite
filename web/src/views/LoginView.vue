@@ -1,4 +1,5 @@
 <script setup>
+import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ROLE_LIST } from '@/constants/navigation'
 import { useSessionStore } from '@/stores/session'
@@ -6,11 +7,18 @@ import { useSessionStore } from '@/stores/session'
 const session = useSessionStore()
 const router = useRouter()
 const route = useRoute()
+const busy = ref('')
 
-function pick(code) {
-  session.login(code)
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-  router.replace(redirect || session.home)
+async function pick(code) {
+  if (busy.value) return
+  busy.value = code
+  try {
+    await session.login(code)
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    router.replace(redirect || session.home)
+  } finally {
+    busy.value = ''
+  }
 }
 </script>
 

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { homePathFor, ROLES } from '@/constants/navigation'
+import { api } from '@/services'
 
 const KEY = 'vericite.role'
 
@@ -27,8 +28,9 @@ export const useSessionStore = defineStore('session', () => {
   const isReady = computed(() => Boolean(info.value))
   const home = computed(() => homePathFor(role.value))
 
-  function login(code) {
+  async function login(code) {
     if (!ROLES[code]) return
+    await api.login(code)
     role.value = code
     localStorage.setItem(KEY, code)
   }

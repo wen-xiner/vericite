@@ -13,14 +13,21 @@ const form = reactive({
 })
 
 const saved = ref(false)
+const saving = ref(false)
 const dirty = computed(() =>
   Object.keys(form).some((k) => form[k] !== store.rule[k])
 )
 
-function save() {
-  store.updateRule({ ...form })
-  saved.value = true
-  window.setTimeout(() => (saved.value = false), 2000)
+async function save() {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await store.updateRule({ ...form })
+    saved.value = true
+    window.setTimeout(() => (saved.value = false), 2000)
+  } finally {
+    saving.value = false
+  }
 }
 
 function reset() {
@@ -63,7 +70,7 @@ function reset() {
       </div>
 
       <div class="actions">
-        <button class="primary" :disabled="!dirty" @click="save">保存</button>
+        <button class="primary" :disabled="!dirty || saving" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
         <button :disabled="!dirty" @click="reset">恢复默认</button>
         <span v-if="saved" class="ok">已保存，新阈值只对之后的核验生效</span>
       </div>

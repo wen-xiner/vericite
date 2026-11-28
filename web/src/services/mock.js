@@ -1,0 +1,104 @@
+/**
+ * 假数据实现的服务层。
+ *
+ * 这里持有"服务端状态"（db），写操作改 db 并返回结果——跟真实后端的行为一致，
+ * 所以页面和 store 都不需要知道现在是假数据还是真接口。
+ * 接后端时把 services/index.js 的开关切到 http，这个文件就不参与了。
+ */
+import { MANUSCRIPTS } from '@/mock/manuscripts'
+import { DEFAULT_RULE } from '@/domain/layers'
+
+const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)))
+
+function stamp() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/** 模拟网络往返，让加载态在开发时也能被看到 */
+const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms))
+
+const db = {
+  manuscripts: clone(MANUSCRIPTS),
+  rule: { ...DEFAULT_RULE },
+}
+
+function findMs(id) {
+  return db.manuscripts.find((m) => m.id === id) || null
+}
+
+function findEntry(ms, no) {
+  return ms?.entries?.find((e) => e.no === Number(no)) || null
+}
+
+export const mockApi = {
+  /** 骨架阶段只记身份，不做密码校验 */
+  async login(role) {
+    await delay(80)
+    return { role }
+  },
+
+  /**
+   * 一次性拉取启动数据。单机部署、稿件量在几十篇量级，
+   * 启动时全量拉一次比每页各自请求简单得多，页面上也不用到处写 loading。
+   */
+  async bootstrap() {
+    await delay(160)
+    return { manuscripts: clone(db.manuscripts), rule: { ...db.rule } }
+  },
+
+  async decide(msId, no, { state, reason, reviewer }) {
+    await delay(120)
+    const ms = findMs(msId)
+    const e = findEntry(ms, no)
+    if (!e) throw new Error('条目不存在')
+    const at = stamp()
+    // 机器初判原样保留，人工结论单独落字段
+    e.humanState = state
+    e.humanReason = reason
+    e.reviewer = reviewer
+    e.decidedAt = at
+    e.log = [...(e.log || []), { state, reason, reviewer, at }]
+    return { entry: clone(e), decidedAt: at }
+  },
+
+  async refill(msId, no, patch) {
+    await delay(120)
+    const ms = findMs(msId)
+    const e = findEntry(ms, no)
+    if (!e) throw new Error('条目不存在')
+    Object.assign(e, patch, { parseStatus: 'ok', parseError: '' })
+    // 补录后三层要重跑，先清空结论，避免界面上凭空出现结论
+    e.layers = { existence: null, sourcesQueried: 0, support: null, trace: null }
+    e.humanState = null
+    e.humanReason = ''
+    e.reviewer = ''
+    e.decidedAt = ''
+    return { entry: clone(e) }
+  },
+
+  async issue(msId, { action, opinion, by }) {
+    await delay(120)
+    const ms = findMs(msId)
+    if (!ms) throw new Error('稿件不存在')
+    const at = stamp()
+    const record = { by, at, opinion: opinion || '', action }
+    if (action === 'pass') {
+      ms.issued = { by, at, conclusion: '同意送外审', opinion: record.opinion }
+      ms.status = 'issued'
+    } else {
+      ms.issued = null
+      ms.returned = { by, at, opinion: record.opinion }
+      ms.status = 'reviewing'
+    }
+    ms.signLog = [...(ms.signLog || []), record]
+    return { record, status: ms.status, issued: ms.issued ? clone(ms.issued) : null, returned: ms.returned ? clone(ms.returned) : null }
+  },
+
+  async updateRule(patch) {
+    await delay(80)
+    Object.assign(db.rule, patch)
+    return { rule: { ...db.rule } }
+  },
+}

@@ -44,6 +44,44 @@ const conclusion = computed(() => {
   if (c.unverifiable) parts.push(`${c.unverifiable} 条无法核验`)
   return `共 ${summary.value.total} 条引用，其中 ${parts.join('、')}。`
 })
+
+/** 签发前置条件：报告必须完整。有未定结论就不允许签发，这是流程上的硬约束。 */
+const canIssue = computed(() => Boolean(summary.value) && summary.value.counts.pending === 0)
+const issueBlocker = computed(() => {
+  const n = summary.value?.counts?.pending || 0
+  return n ? `尚有 ${n} 条待人工确认，结论不完整，不能签发。先到复核队列处理完这几条。` : ''
+})
+
+const opinion = ref('')
+const signError = ref('')
+const signing = ref(false)
+const signedAt = computed(() => ms.value?.issued || null)
+
+async function issue(action) {
+  if (!canIssue.value || signing.value) return
+  if (action === 'pass' && !opinion.value.trim()) {
+    signError.value = '签发需要填写意见。'
+    return
+  }
+  signError.value = ''
+  signing.value = true
+  try {
+    await store.issue(ms.value.id, {
+      action,
+      opinion: opinion.value.trim(),
+      by: session.userName,
+    })
+  } catch (e) {
+    signError.value = e?.message || '签发失败，请重试'
+  } finally {
+    signing.value = false
+  }
+}
+
+/** 导出走浏览器打印：真实可用，且不引第三方库。证据快照在打印样式里强制展开。 */
+function printReport() {
+  window.print()
+}
 </script>
 
 <template>
@@ -53,8 +91,8 @@ const conclusion = computed(() => {
     <div class="toolbar">
       <span class="tiny">报告页以可读性优先，不追求信息密度</span>
       <div class="tools">
-        <button disabled title="骨架阶段未接导出">导出 PDF</button>
-        <button disabled title="骨架阶段未接导出">导出 Word</button>
+        <button title="调起浏览器打印，选「另存为 PDF」；证据快照会自动展开" @click="printReport">导出 PDF</button>
+        <button disabled title="Word 由后端渲染，尚未接入">导出 Word</button>
       </div>
     </div>
 
@@ -74,6 +112,17 @@ const conclusion = computed(() => {
           <span>{{ ms.task.finishedAt || '核验完成时间未知' }}</span>
         </div>
       </header>
+
+      <div v-if="signedAt" class="signstate pass">
+        <span class="ss-tag">已签发</span>
+        <span>{{ signedAt.by }} · {{ signedAt.at }} · {{ signedAt.conclusion }}</span>
+        <span v-if="signedAt.opinion" class="ss-op">意见：{{ signedAt.opinion }}</span>
+      </div>
+      <div v-else-if="ms.returned" class="signstate back">
+        <span class="ss-tag">已退回</span>
+        <span>{{ ms.returned.by }} · {{ ms.returned.at }}</span>
+        <span v-if="ms.returned.opinion" class="ss-op">意见：{{ ms.returned.opinion }}</span>
+      </div>
 
       <section class="summary">
         <div class="s-line">{{ conclusion }}</div>
@@ -129,7 +178,7 @@ const conclusion = computed(() => {
             {{ open.has(e.no) ? '收起证据快照' : '展开证据快照' }}
           </button>
 
-          <div v-if="open.has(e.no)" class="ev">
+          <div v-show="open.has(e.no)" class="ev">
             <div class="ev-row"><span class="ev-k">查询语句</span><span class="ev-v mono">{{ e.evidence?.query || '—' }}</span></div>
             <div class="ev-row"><span class="ev-k">数据源</span><span class="ev-v">{{ e.evidence?.source || '—' }}</span></div>
             <div class="ev-row"><span class="ev-k">获取时间</span><span class="ev-v mono">{{ e.evidence?.fetchedAt || '—' }}</span></div>
@@ -142,16 +191,27 @@ const conclusion = computed(() => {
       </section>
 
       <footer class="r-foot">
-        <div v-if="session.role === 'editor'" class="sign">
+        <div v-if="session.role === 'editor' && !signedAt" class="sign">
           <div class="sign-title">终审签发</div>
           <div class="sign-note tiny">
-            已出具的报告不提供内容修改入口；签发只改变稿件流转状态，不改动任何条目结论。
+            签发只改变稿件流转状态，不改动任何条目结论；已出具的报告不提供内容修改入口。
           </div>
+
+          <div v-if="issueBlocker" class="sign-block">{{ issueBlocker }}</div>
+
           <div class="sign-actions">
-            <textarea rows="2" placeholder="签发意见" />
+            <textarea
+              v-model="opinion"
+              rows="2"
+              placeholder="签发意见（签发通过时必填）"
+              :disabled="!canIssue"
+            />
             <div class="sign-btns">
-              <button disabled title="骨架阶段未接">退回</button>
-              <button class="primary" disabled title="骨架阶段未接">签发并通过</button>
+              <span v-if="signError" class="sign-err">{{ signError }}</span>
+              <button :disabled="!canIssue || signing" @click="issue('return')">退回作者</button>
+              <button class="primary" :disabled="!canIssue || signing" @click="issue('pass')">
+                {{ signing ? '提交中…' : '签发并通过' }}
+              </button>
             </div>
           </div>
         </div>
@@ -246,6 +306,41 @@ const conclusion = computed(() => {
 .ev-note { font-size: 11px; color: var(--text-3); line-height: 1.7; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-1); }
 
 .r-foot { margin-top: 22px; }
+
+/* 签发状态：已签发的报告只读，不再出现任何操作入口 */
+.signstate {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.signstate.pass { background: var(--state-verified-bg); color: var(--state-verified-fg); }
+.signstate.back { background: var(--state-unsupported-bg); color: var(--state-unsupported-fg); }
+.ss-tag { font-weight: 500; }
+.ss-op { opacity: 0.85; }
+
+.sign-block {
+  margin: 8px 0 10px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border: 1px dashed var(--line-2);
+  color: var(--text-2);
+}
+
+.sign-actions textarea:disabled {
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.sign-err { font-size: 11.5px; color: var(--state-notfound-fg); margin-right: auto; }
 .sign { border: 1px dashed var(--line-2); border-radius: var(--radius-sm); padding: 12px 14px; }
 .sign-title { font-size: 13px; font-weight: 500; margin-bottom: 4px; }
 .sign-note { line-height: 1.7; margin-bottom: 10px; }

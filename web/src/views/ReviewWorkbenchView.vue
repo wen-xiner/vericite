@@ -43,6 +43,8 @@ const chosen = ref('')
 const reason = ref('')
 const showEvidence = ref(false)
 const saved = ref(false)
+const submitting = ref(false)
+const submitError = ref('')
 
 const differs = computed(
   () => Boolean(entry.value?.machine?.state) && chosen.value && chosen.value !== entry.value.machine.state
@@ -71,18 +73,26 @@ function go(delta) {
   if (target) router.replace({ name: 'workbench', params: { msId: msId.value, no: target.no } })
 }
 
-function submit() {
-  if (!canSubmit.value) return
-  store.decide(msId.value, no.value, {
-    state: chosen.value,
-    reason: reason.value.trim(),
-    reviewer: session.userName,
-  })
-  saved.value = true
-  const rest = store.reviewQueue(ms.value)
-  const next = rest.find((e) => e.no > no.value) || rest[0]
-  if (next) router.replace({ name: 'workbench', params: { msId: msId.value, no: next.no } })
-  else router.replace({ name: 'review' })
+async function submit() {
+  if (!canSubmit.value || submitting.value) return
+  submitting.value = true
+  submitError.value = ''
+  try {
+    await store.decide(msId.value, no.value, {
+      state: chosen.value,
+      reason: reason.value.trim(),
+      reviewer: session.userName,
+    })
+    saved.value = true
+    const rest = store.reviewQueue(ms.value)
+    const next = rest.find((e) => e.no > no.value) || rest[0]
+    if (next) router.replace({ name: 'workbench', params: { msId: msId.value, no: next.no } })
+    else router.replace({ name: 'review' })
+  } catch (e) {
+    submitError.value = e?.message || '提交失败，请重试'
+  } finally {
+    submitting.value = false
+  }
 }
 
 /** 键盘优先：核查员一天要过上百条，靠鼠标点不过来 */
@@ -253,9 +263,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             与机器初判（{{ getState(entry.machine.state).label }}）不一致，提交后将计入改判统计。
           </div>
 
+          <div v-if="submitError" class="warn err">{{ submitError }}</div>
+
           <div class="d-actions">
-            <button class="primary" :disabled="!canSubmit" @click="submit">提交并下一条</button>
-            <button :disabled="!canSubmit" @click="pick('unverifiable'); submit()">标为无法核验</button>
+            <button class="primary" :disabled="!canSubmit || submitting" @click="submit">
+              {{ submitting ? '提交中…' : '提交并下一条' }}
+            </button>
+            <button :disabled="!canSubmit || submitting" @click="pick('unverifiable'); submit()">标为无法核验</button>
           </div>
 
           <p class="tiny note">
@@ -433,6 +447,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   background: var(--accent-bg);
   color: var(--accent);
 }
+.warn.err { background: var(--state-notfound-bg); color: var(--state-notfound-fg); }
 
 .d-actions { display: flex; gap: 6px; margin-top: 12px; }
 .d-actions button { flex: 1; }

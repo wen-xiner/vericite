@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import './styles/tokens.css'
+import './styles/print.css'
 
 /**
  * 骨架阶段加一个兜底错误条：运行时报错时直接在页面上显示，而不是留一个白屏。

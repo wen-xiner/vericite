@@ -1,0 +1,73 @@
+/* 打印样式：报告页「导出 PDF」走浏览器打印，这份规则决定打出来长什么样。
+   要点：去掉所有导航与操作按钮、证据快照全部展开、条目不允许跨页折断。 */
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm 14mm;
+  }
+
+  html,
+  body,
+  #app {
+    height: auto !important;
+    background: #fff !important;
+  }
+
+  /* 外层本来是 grid + 固定高度、内部各自滚动，打印要全部放开 */
+  .shell {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    grid-template-columns: none !important;
+    grid-template-rows: none !important;
+  }
+  .main {
+    display: block !important;
+    height: auto !important;
+  }
+  .body {
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+
+  /* 导航、工具栏、展开按钮、签发栏都不进纸面 */
+  .side,
+  .top,
+  .toolbar,
+  .ev-toggle,
+  .sign {
+    display: none !important;
+  }
+
+  .page {
+    display: block !important;
+  }
+
+  .report {
+    width: auto !important;
+    max-width: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  .item {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* 证据默认是 v-show 隐藏的，纸面上要全部出现 */
+  .ev {
+    display: block !important;
+  }
+
+  /* 屏幕上的操作提示语对读者没意义，不打印 */
+  .ev-note {
+    display: none !important;
+  }
+
+  .report a[href]::after {
+    content: '';
+  }
+}

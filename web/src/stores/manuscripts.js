@@ -1,25 +1,54 @@
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { MANUSCRIPTS } from '@/mock/manuscripts'
+import { api } from '@/services'
 import { DEFAULT_RULE, resolveEntry } from '@/domain/layers'
 import { countStates } from '@/domain/states'
 
-function stamp() {
-  const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
 /**
- * 稿件与条目。骨架阶段全在内存里，刷新即还原。
- * 接后端时这层换成 service 调用即可，视图只依赖这里暴露的方法名。
+ * 稿件与条目。
+ *
+ * 数据来源已收到 services 层（见 src/services/index.js），本层只负责：
+ *   1. 启动时一次性拉数据（bootstrap）；
+ *   2. 跑纯计算——三层推导、五态汇总、队列排序；
+ *   3. 把写操作转给 api，再把返回结果合并进本地状态。
+ *
+ * 页面只依赖这里暴露的方法，所以接后端时页面一行都不用改。
  */
 export const useManuscriptStore = defineStore('manuscripts', () => {
-  const items = reactive(structuredClone(MANUSCRIPTS))
+  const items = ref([])
   const rule = reactive({ ...DEFAULT_RULE })
 
+  const ready = ref(false)
+  const loading = ref(false)
+  const error = ref('')
+
+  /**
+   * 启动数据。单机部署、稿件量几十篇，一次全量拉完比每页各自请求简单，
+   * 页面上也不用到处写 loading。数据量变大时再拆成分页接口。
+   */
+  async function bootstrap(force = false) {
+    if (ready.value && !force) return
+    loading.value = true
+    error.value = ''
+    try {
+      const data = await api.bootstrap()
+      items.value = data?.manuscripts || []
+      Object.assign(rule, data?.rule || {})
+      ready.value = true
+    } catch (e) {
+      error.value = e?.message || '数据加载失败'
+    } finally {
+      loading.value = false
+    }
+  }
+
   function byId(id) {
-    return items.find((m) => m.id === id) || null
+    return items.value.find((m) => m.id === id) || null
+  }
+
+  function rawEntry(msId, no) {
+    const ms = byId(msId)
+    return ms?.entries?.find((x) => x.no === Number(no)) || null
   }
 
   /** 条目 + 机器初判 + 人工结论 + 生效状态 */
@@ -55,8 +84,7 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
   }
 
   function findEntry(msId, no) {
-    const ms = byId(msId)
-    const e = ms?.entries?.find((x) => x.no === Number(no))
+    const e = rawEntry(msId, no)
     if (!e) return null
     return { ...e, ...resolveEntry(e, rule) }
   }
@@ -65,37 +93,42 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
    * 人工结论。机器初判原样保留，人工结论单独落字段——
    * 这是方案说明第八节（三）「机器初判与人工结论物理分离」在数据层的落点。
    */
-  function decide(msId, no, { state, reason, reviewer }) {
-    const ms = byId(msId)
-    const e = ms?.entries?.find((x) => x.no === Number(no))
-    if (!e) return null
-    const at = stamp()
-    e.humanState = state
-    e.humanReason = reason
-    e.reviewer = reviewer
-    e.decidedAt = at
-    e.log = [...(e.log || []), { state, reason, reviewer, at }]
-    refreshStatus(ms)
+  async function decide(msId, no, { state, reason, reviewer }) {
+    const res = await api.decide(msId, no, { state, reason, reviewer })
+    const e = rawEntry(msId, no)
+    if (e && res?.entry) Object.assign(e, res.entry)
+    refreshStatus(byId(msId))
     return e
   }
 
   /** 补录字段后重新入队 */
-  function refillEntry(msId, no, patch) {
-    const ms = byId(msId)
-    const e = ms?.entries?.find((x) => x.no === Number(no))
-    if (!e) return null
-    Object.assign(e, patch, { parseStatus: 'ok', parseError: '' })
-    // 补录后三层要重跑，这里先给个「待核验」的空结论，避免界面上凭空出现结论
-    e.layers = { existence: null, sourcesQueried: 0, support: null, trace: null }
-    e.humanState = null
-    e.humanReason = ''
-    refreshStatus(ms)
+  async function refillEntry(msId, no, patch) {
+    const res = await api.refill(msId, no, patch)
+    const e = rawEntry(msId, no)
+    if (e && res?.entry) Object.assign(e, res.entry)
+    refreshStatus(byId(msId))
     return e
+  }
+
+  /**
+   * 终审签发。只改稿件流转状态与签发记录，不动任何条目结论——
+   * 「不提供修改已出具报告内容的功能」这条约束在数据层就守住。
+   */
+  async function issue(msId, { action, opinion, by }) {
+    const res = await api.issue(msId, { action, opinion, by })
+    const ms = byId(msId)
+    if (ms) {
+      ms.issued = res?.issued ?? null
+      ms.returned = res?.returned ?? null
+      ms.status = res?.status || ms.status
+      if (res?.record) ms.signLog = [...(ms.signLog || []), res.record]
+    }
+    return res?.record || null
   }
 
   /** 全部复核队列（跨稿件），工作台与队列页共用 */
   const globalQueue = computed(() =>
-    items
+    items.value
       .filter((m) => m.demo)
       .flatMap((m) =>
         reviewQueue(m).map((e) => ({
@@ -114,6 +147,7 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
 
   /** 稿件状态随复核进度自动流转 */
   function refreshStatus(ms) {
+    if (!ms) return
     if (ms.issued) {
       ms.status = 'issued'
       return
@@ -121,18 +155,22 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     const vs = verifiable(ms)
     if (!vs.length) return
     const open = vs.filter((e) => e.needsHuman || !e.state).length
-    if (open > 0 && vs.some((e) => e.origin === 'human')) ms.status = 'reviewing'
-    else if (open > 0) ms.status = 'reviewing'
-    else ms.status = 'reviewed'
+    ms.status = open > 0 ? 'reviewing' : 'reviewed'
   }
 
-  function updateRule(patch) {
-    Object.assign(rule, patch)
+  async function updateRule(patch) {
+    const res = await api.updateRule(patch)
+    if (res?.rule) Object.assign(rule, res.rule)
+    return rule
   }
 
   return {
     items,
     rule,
+    ready,
+    loading,
+    error,
+    bootstrap,
     byId,
     entryViews,
     verifiable,
@@ -142,6 +180,7 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     findEntry,
     decide,
     refillEntry,
+    issue,
     globalQueue,
     unreviewedCount,
     updateRule,

@@ -69,7 +69,11 @@ function open(e) {
       </button>
     </div>
 
-    <div v-if="!total" class="card empty">队列已清空</div>
+    <div v-if="!total" class="card empty">
+      <div class="e-title">队列已清空</div>
+      <p class="tiny">所有条目都有结论了。可以去查看报告，或由终审编辑签发。</p>
+      <button @click="router.push({ name: 'manuscripts' })">回到稿件列表</button>
+    </div>
   </div>
 </template>
 
@@ -110,4 +114,6 @@ function open(e) {
 .row-r { flex: none; }
 
 .empty { padding: 44px; text-align: center; color: var(--text-3); font-size: 13px; }
+.e-title { font-size: 15px; color: var(--text-1); margin-bottom: 6px; }
+.empty button { margin-top: 14px; }
 </style>

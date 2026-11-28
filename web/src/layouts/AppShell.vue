@@ -1,8 +1,9 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import { useManuscriptStore } from '@/stores/manuscripts'
+import { isMockMode } from '@/services'
 
 const route = useRoute()
 const router = useRouter()
@@ -10,6 +11,11 @@ const session = useSessionStore()
 const store = useManuscriptStore()
 
 const title = computed(() => route.meta.title || '')
+
+// 启动数据在这里拉一次；子页面直接读 store，不必各自处理加载态
+onMounted(() => {
+  store.bootstrap()
+})
 
 /** 同一前缀下不要让两个菜单同时高亮，"上传稿件" 比 "我的稿件" 更具体 */
 function isActive(to) {
@@ -64,11 +70,16 @@ function logout() {
         <div class="top-title">{{ title }}</div>
         <div class="top-right">
           <span class="tag">规则 {{ store.rule.version }}</span>
-          <span class="tag warn">骨架 · 假数据</span>
+          <span v-if="isMockMode" class="tag warn">骨架 · 假数据</span>
         </div>
       </header>
       <div class="body">
-        <router-view />
+        <div v-if="store.loading && !store.ready" class="boot">正在加载核验数据…</div>
+        <div v-else-if="store.error" class="boot error">
+          <div>数据加载失败：{{ store.error }}</div>
+          <button @click="store.bootstrap(true)">重试</button>
+        </div>
+        <router-view v-else />
       </div>
     </div>
   </div>
@@ -169,4 +180,15 @@ function logout() {
   overflow: auto;
   padding: 18px 20px 32px;
 }
+
+.boot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  padding: 80px 20px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.boot.error { flex-direction: column; color: var(--state-notfound-fg); }
 </style>

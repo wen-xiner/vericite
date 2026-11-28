@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useManuscriptStore } from '@/stores/manuscripts'
 
@@ -42,9 +42,22 @@ function ready(row) {
   return Boolean(d && d.title.trim() && d.authors.trim())
 }
 
-function save(row) {
-  if (!ready(row)) return
-  store.refillEntry(row.msId, row.no, { ...draft[keyOf(row)] })
+const saving = ref('')
+const saveError = ref('')
+
+async function save(row) {
+  const key = keyOf(row)
+  if (!ready(row) || saving.value) return
+  saving.value = key
+  saveError.value = ''
+  try {
+    await store.refillEntry(row.msId, row.no, { ...draft[key] })
+    delete draft[key]
+  } catch (e) {
+    saveError.value = e?.message || '保存失败，请重试'
+  } finally {
+    saving.value = ''
+  }
 }
 </script>
 
@@ -89,8 +102,13 @@ function save(row) {
           <span class="fl">编号</span>
           <input v-model="init(row).arxivId" placeholder="arXiv / DOI" />
         </label>
-        <button class="primary" :disabled="!ready(row)" @click="save(row)">保存并重新入队</button>
+        <button
+          class="primary"
+          :disabled="!ready(row) || saving === keyOf(row)"
+          @click="save(row)"
+        >{{ saving === keyOf(row) ? '保存中…' : '保存并重新入队' }}</button>
       </div>
+      <div v-if="saveError" class="err-line">{{ saveError }}</div>
     </div>
   </div>
 </template>
@@ -133,4 +151,5 @@ function save(row) {
 .fl b { color: var(--state-notfound-fg); font-weight: 400; margin-left: 2px; }
 
 .empty { padding: 44px; text-align: center; color: var(--text-3); font-size: 13px; }
+.err-line { margin-top: 8px; font-size: 11.5px; color: var(--state-notfound-fg); }
 </style>
