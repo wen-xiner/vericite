@@ -88,6 +88,8 @@ CREATE TABLE entries (
   venue                 TEXT,
   doi                   TEXT,
   arxiv_id              TEXT,
+  -- 文献摘要：复核工作台要"论断 / 条目 / 摘要"同屏对照，摘要必须落在条目上
+  abstract              TEXT,
   -- ok / failed。failed 不静默丢弃，进待补录清单
   parse_status          TEXT    NOT NULL DEFAULT 'ok',
   parse_error           TEXT,

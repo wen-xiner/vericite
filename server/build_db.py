@@ -137,21 +137,31 @@ def seed(con: sqlite3.Connection) -> None:
     # ---- 条目（v2）----
     entries = [
         (1, 3, "Lewis P, et al. Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks. NeurIPS, 2020.",
-         "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", "Lewis et al.", "2020", "NeurIPS", None, "2005.11401", "ok", None),
+         "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", "Lewis et al.", "2020", "NeurIPS", None, "2005.11401",
+         "Large pre-trained language models store factual knowledge in their parameters, but their ability to access and "
+         "precisely manipulate that knowledge is limited. We explore RAG models which combine parametric and non-parametric "
+         "memory for language generation.", "ok", None),
         (2, 12, "Gao Y, et al. Retrieval-Augmented Generation for Large Language Models: A Survey. arXiv:2312.10997, 2023.",
-         "Retrieval-Augmented Generation for Large Language Models: A Survey", "Gao et al.", "2023", "arXiv", None, "2312.10997", "ok", None),
+         "Retrieval-Augmented Generation for Large Language Models: A Survey", "Gao et al.", "2023", "arXiv", None, "2312.10997",
+         "This survey reviews the paradigms of RAG, including naive, advanced and modular approaches, and summarizes "
+         "evaluation methods and open challenges.", "ok", None),
         (3, 18, "Zhang H, Liu Q. Long-context Retrieval Degradation in Retrieval-Augmented Generation. arXiv:2409.xxxxx, 2024.",
-         "Long-context Retrieval Degradation in Retrieval-Augmented Generation", "Zhang & Liu", "2024", "arXiv", None, "2409.xxxxx", "ok", None),
+         "Long-context Retrieval Degradation in Retrieval-Augmented Generation", "Zhang & Liu", "2024", "arXiv", None, "2409.xxxxx",
+         None, "ok", None),
         (4, 8, "Karpukhin V, et al. Dense Passage Retrieval for Open-Domain Question Answering. EMNLP, 2020.",
-         None, None, None, None, None, None, "failed", "著录格式缺少年份与会议名，规则未能切分"),
+         None, None, None, None, None, None, None, "failed", "著录格式缺少年份与会议名，规则未能切分"),
         (5, 31, "Liu Y, et al. Training with Citation Constraints for Faithful Generation. arXiv:2411.xxxxx, 2024.",
-         "Training with Citation Constraints for Faithful Generation", "Liu et al.", "2024", "arXiv", None, "2411.xxxxx", "ok", None),
+         "Training with Citation Constraints for Faithful Generation", "Liu et al.", "2024", "arXiv", None, "2411.xxxxx",
+         None, "ok", None),
+        (6, 24, "内部技术报告. 检索噪声下的自反思鲁棒性评估. 2024.",
+         "检索噪声下的自反思鲁棒性评估", "未署名", "2024", "内部报告", None, None,
+         None, "ok", None),
     ]
-    for eid, no, raw, title, authors, year, venue, doi, aid, status, err in entries:
+    for eid, no, raw, title, authors, year, venue, doi, aid, abstract, status, err in entries:
         con.execute(
             "INSERT INTO entries (id, version_id, no, raw_text, title, authors, year, venue, doi, arxiv_id,"
-            " parse_status, parse_error, created_at) VALUES (?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (eid, no, raw, title, authors, year, venue, doi, aid, status, err, ts),
+            " abstract, parse_status, parse_error, created_at) VALUES (?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (eid, no, raw, title, authors, year, venue, doi, aid, abstract, status, err, ts),
         )
 
     # ---- 引用位置（UTF-16 偏移；这里按字符近似填写，正式抽取时由解析器给）----
@@ -181,7 +191,7 @@ def seed(con: sqlite3.Connection) -> None:
         (5, 2, "support", "partial", 0.62, "摘要只描述三类范式与流程，未涉及「语义鸿沟」这一因果判断。", None),
         (6, 2, "trace", "aligned", 0.81, "主题相关。", None),
         (7, 3, "existence", "not_found", None, "三个数据源精确标题检索均返回 0 条。", 3),
-        (8, 4, "existence", "unverified", None, "HTTP 429，命中配额上限，按降级规则处理。", 0),
+        (8, 6, "existence", "unverified", None, "HTTP 429，命中配额上限，按降级规则处理。", 0),
         (9, 5, "existence", "exists_variant", None, "精确检索 0 条；放宽后命中 3 条近似标题，均非逐字一致。", 2),
     ]
     for vid, eid, layer, verdict, conf, reason, sources in verifications:
@@ -222,7 +232,8 @@ def seed(con: sqlite3.Connection) -> None:
         (1, "verified", "verified", "machine", None, "2026-11-27 15:58:00", "三层均通过且置信度过阈值。", 0),
         (2, "unsupported", "unsupported", "human", 2, "2026-11-27 16:20:00", "摘要仅描述范式分类，论断越出原文范围。", 0),
         (3, "not_found", "not_found", "machine", None, "2026-11-27 15:58:00", "多源无命中且无写法偏差。", 0),
-        (4, "unverifiable", "unverifiable", "machine", None, "2026-11-27 15:58:00", "接口限流，降级。", 0),
+        # 解析失败的 #8 没有任何结论：它进的是待补录清单，不是"核验通过"
+        (6, "unverifiable", "unverifiable", "machine", None, "2026-11-27 15:58:00", "接口限流，降级。", 0),
         # 机器给不出结论：machine_state 与 final_state 都为空，等人工
         (5, None, None, None, None, None, None, 0),
     ]
