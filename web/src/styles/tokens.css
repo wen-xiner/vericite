@@ -1,0 +1,139 @@
+/* 设计令牌：颜色只用来编码「五态」，不用来做装饰。
+   五态各一色 + 各一个字形，色弱与黑白打印都能分辨。 */
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei',
+    'PingFang SC', 'Hiragino Sans GB', sans-serif;
+  --font-serif: 'Songti SC', 'SimSun', Georgia, serif;
+
+  --bg-page: #f7f7f5;
+  --bg-surface: #ffffff;
+  --bg-sunken: #f1f0ec;
+  --line-1: rgba(0, 0, 0, 0.1);
+  --line-2: rgba(0, 0, 0, 0.18);
+  --text-1: #1f1f1e;
+  --text-2: #5f5e5a;
+  --text-3: #8b8a84;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+
+  /* 五态令牌，key 与 domain/states.js 的 tone 字段一一对应 */
+  --state-verified-bg: #eaf3de;
+  --state-verified-fg: #3b6d11;
+  --state-verified-line: #c0dd97;
+  --state-unsupported-bg: #faeeda;
+  --state-unsupported-fg: #854f0b;
+  --state-unsupported-line: #fac775;
+  --state-misattributed-bg: #faece7;
+  --state-misattributed-fg: #993c1d;
+  --state-misattributed-line: #f5c4b3;
+  --state-notfound-bg: #fcebeb;
+  --state-notfound-fg: #a32d2d;
+  --state-notfound-line: #f7c1c1;
+  --state-unverifiable-bg: #f1efe8;
+  --state-unverifiable-fg: #5f5e5a;
+  --state-unverifiable-line: #b4b2a9;
+  /* 待人工确认：故意留白 + 虚线，不做成第六种结论色 */
+  --state-pending-bg: #ffffff;
+  --state-pending-fg: #8b8a84;
+  --state-pending-line: #b4b2a9;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-1);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, p { margin: 0; }
+a { color: inherit; text-decoration: none; }
+
+button {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-1);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--bg-sunken); }
+button:disabled { color: var(--text-3); cursor: not-allowed; background: var(--bg-sunken); }
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.primary:hover:not(:disabled) { background: #124a80; }
+/* 禁用态必须看得出来：不可点的按钮不能长得像可点 */
+button.primary:disabled {
+  background: var(--bg-sunken);
+  border-color: var(--line-1);
+  color: var(--text-3);
+}
+
+button.ghost { border-color: transparent; background: transparent; }
+button.ghost:hover:not(:disabled) { background: var(--bg-sunken); }
+
+input, textarea, select {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-1);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  width: 100%;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+textarea { resize: vertical; line-height: 1.6; }
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+}
+
+.muted { color: var(--text-2); }
+.tiny { font-size: 12px; color: var(--text-3); }
+
+table { border-collapse: collapse; width: 100%; }
+th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--text-3);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-1);
+  white-space: nowrap;
+}
+td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line-1);
+  font-size: 13px;
+  vertical-align: middle;
+}
+tr:last-child td { border-bottom: none; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.14);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
