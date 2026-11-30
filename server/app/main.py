@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .routers import bootstrap, manuscripts, rules
+from .routers import bootstrap, manuscripts, rules, upload
 
 app = FastAPI(
     title="VeriCite API",
@@ -33,6 +33,7 @@ app.add_middleware(
 
 app.include_router(bootstrap.router)
 app.include_router(manuscripts.router)
+app.include_router(upload.router)
 app.include_router(rules.router)
 
 

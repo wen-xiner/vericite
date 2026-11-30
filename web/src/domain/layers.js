@@ -114,6 +114,21 @@ export function deriveFinalState(layers = {}, rule = DEFAULT_RULE) {
  *   decidedAt   处理时间
  */
 export function resolveEntry(entry, rule = DEFAULT_RULE) {
+  // 还没跑过机器核验：不产生任何结论，也不进复核队列。
+  // 这一步必须在推导之前拦，否则会按"存在性结论缺失"判成待人工确认，把队列塞满。
+  if (entry.verified === false) {
+    return {
+      machine: { state: null, needsHuman: false, reason: '该条目尚未执行核验。' },
+      human: null,
+      state: 'unverified',
+      origin: null,
+      needsHuman: false,
+      changed: false,
+      humanResolvedPending: false,
+      pendingVerify: true,
+    }
+  }
+
   const machine = deriveFinalState(entry.layers, rule)
   const human = entry.humanState
     ? {

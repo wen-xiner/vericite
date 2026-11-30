@@ -20,7 +20,15 @@ const list = computed(() => {
 })
 
 /** 有问题的排前面，同一类里按正文顺序 */
-const ORDER = { not_found: 0, misattributed: 1, unsupported: 2, pending: 3, unverifiable: 4, verified: 5 }
+const ORDER = {
+  not_found: 0,
+  misattributed: 1,
+  unsupported: 2,
+  pending: 3,
+  unverifiable: 4,
+  verified: 5,
+  unverified: 6,
+}
 const sorted = computed(() =>
   [...list.value].sort((a, b) => {
     const ka = ORDER[a.state || 'pending'] ?? 9

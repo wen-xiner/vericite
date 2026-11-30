@@ -112,12 +112,33 @@ export const PENDING_STATE = {
   authorAction: '',
 }
 
+/**
+ * 尚未执行核验。与「待人工确认」是两件事：
+ * 这一条机器根本还没跑，不是"跑完了拿不准"。
+ * 它不进复核队列——让人去判一个没核验过的条目没有意义。
+ */
+export const UNVERIFIED_STATE = {
+  code: 'unverified',
+  label: '待核验',
+  short: '待核验',
+  glyph: '○',
+  tone: 'pending',
+  displayOrder: 98,
+  queueRank: 110,
+  bucket: 'pending',
+  authorVisible: false,
+  description: '条目已解析入库，尚未执行机器核验。',
+  authorAction: '',
+}
+
 /** 按展示顺序排好的数组，供计数条、图例、表单使用 */
 export const STATE_LIST = Object.values(CITATION_STATES).sort(
   (a, b) => a.displayOrder - b.displayOrder
 )
 
 const STATE_BY_CODE = new Map(STATE_LIST.map((s) => [s.code, s]))
+STATE_BY_CODE.set(PENDING_STATE.code, PENDING_STATE)
+STATE_BY_CODE.set(UNVERIFIED_STATE.code, UNVERIFIED_STATE)
 
 /** 取状态对象；未知码不抛错，落到 PENDING，避免一坏数据整页白屏 */
 export function getState(code) {
@@ -150,7 +171,15 @@ export function isPending(code) {
  * @returns {{ total: number, counts: Record<string, number>, problemRate: number, humanRate: number }}
  */
 export function countStates(items) {
-  const counts = { verified: 0, unsupported: 0, misattributed: 0, not_found: 0, unverifiable: 0, pending: 0 }
+  const counts = {
+    verified: 0,
+    unsupported: 0,
+    misattributed: 0,
+    not_found: 0,
+    unverifiable: 0,
+    pending: 0,
+    unverified: 0,
+  }
   for (const it of items) {
     const code = it.state && counts[it.state] !== undefined ? it.state : 'pending'
     counts[code] += 1

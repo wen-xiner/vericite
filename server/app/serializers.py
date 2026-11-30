@@ -86,6 +86,9 @@ def build_entry(
         "abstract": row["abstract"] or "",
         "parseStatus": row["parse_status"],
         "parseError": row["parse_error"] or "",
+        # 是否已执行过机器核验。为 false 时前端显示「待核验」，
+        # 不能混进复核队列——那是人判的活，机器还没干活。
+        "verified": bool(verifs),
         "layers": layers,
         # 人工结论与机器初判分列：机器结果在 layers 里，人的在下面这几项
         "humanState": review["state"] if review else None,
@@ -96,8 +99,11 @@ def build_entry(
     }
 
 
-def collect_manuscripts(con: sqlite3.Connection) -> list[dict]:
-    ms_rows = con.execute("SELECT * FROM manuscripts ORDER BY updated_at DESC").fetchall()
+def collect_manuscripts(con: sqlite3.Connection, only_id: str | None = None) -> list[dict]:
+    if only_id:
+        ms_rows = con.execute("SELECT * FROM manuscripts WHERE id = ?", (only_id,)).fetchall()
+    else:
+        ms_rows = con.execute("SELECT * FROM manuscripts ORDER BY updated_at DESC").fetchall()
     if not ms_rows:
         return []
 

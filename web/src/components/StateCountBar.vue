@@ -34,6 +34,18 @@ function pick(code) {
       全部 <span class="n">{{ total }}</span>
     </button>
 
+    <!-- 还没跑核验的单独列，别混进「待确认」：一个还没判，一个判不动 -->
+    <button
+      v-if="counts.unverified"
+      class="chip pending"
+      :class="{ on: modelValue === 'unverified' }"
+      :disabled="!clickable"
+      title="条目已解析入库，尚未执行机器核验"
+      @click="pick('unverified')"
+    >
+      <span class="g">○</span>待核验 <span class="n">{{ counts.unverified }}</span>
+    </button>
+
     <button
       v-for="s in STATE_LIST"
       :key="s.code"

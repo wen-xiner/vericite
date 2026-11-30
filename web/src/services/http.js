@@ -12,10 +12,12 @@
 const BASE = import.meta.env.VITE_API_BASE || ''
 
 async function request(path, { method = 'GET', body } = {}) {
+  // FormData 不能手动设 Content-Type，交给浏览器带 boundary
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
   const res = await fetch(BASE + path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: isForm || !body ? undefined : { 'Content-Type': 'application/json' },
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
   })
 
   if (!res.ok) {
@@ -37,6 +39,15 @@ export const httpApi = {
   login: (role) => request('/api/auth/login', { method: 'POST', body: { role } }),
 
   bootstrap: () => request('/api/bootstrap'),
+
+  /** 上传稿件并同步解析。返回 { manuscript, parse } */
+  upload: (file, { title = '', author = '' } = {}) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('title', title)
+    form.append('author', author)
+    return request('/api/manuscripts/upload', { method: 'POST', body: form })
+  },
 
   decide: (msId, no, payload) =>
     request(`/api/manuscripts/${msId}/entries/${no}/decide`, { method: 'POST', body: payload }),

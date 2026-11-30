@@ -46,6 +46,32 @@ def bootstrap() -> dict:
     return client.get("/api/bootstrap").json()
 
 
+def make_docx(path: Path) -> None:
+    """现场生成一份测试稿件，测试不依赖外部文件。"""
+    from docx import Document
+
+    doc = Document()
+    doc.add_heading("解析测试稿件", 0)
+    doc.add_paragraph("摘要：用于测试解析链路的样例文本。")
+    doc.add_paragraph("1 引言")
+    doc.add_paragraph("检索增强生成缓解了时效性问题[3]，并在开放域问答上取得收益[7]。")
+    doc.add_paragraph("2 相关工作")
+    doc.add_paragraph("幻觉主要来源于语义鸿沟[12]，在长文档下更显著[1,2]。")
+    doc.add_paragraph("自反思机制被用于压缩差距[5]，但缺乏评估[6]。")
+    doc.add_paragraph("参考文献")
+    for line in [
+        "[1] Guu K, Lee K, Tung Z, et al. REALM: Retrieval-Augmented Language Model Pre-Training. In: ICML, 2020, 6893-6902.",
+        "[2] Karpukhin V, Oguz B, Min S, et al. Dense Passage Retrieval for Open-Domain Question Answering. In: EMNLP, 2020.",
+        "[3] Lewis P, Perez E, Piktus A, et al. Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks. In: NeurIPS, 2020.",
+        "[7] Gao Y, Xiong Y, Gao X, et al. Retrieval-Augmented Generation for Large Language Models: A Survey. arXiv:2312.10997, 2023.",
+        "[12] Zhang H, Liu Q. Long-context Retrieval Degradation in Retrieval-Augmented Generation. arXiv:2409.12345, 2024.",
+        "[5] 内部技术报告. 检索噪声下的自反思鲁棒性评估.",
+        "[6] 王某某. 面向中文的检索增强问答系统研究[D]. 2023.",
+    ]:
+        doc.add_paragraph(line)
+    doc.save(str(path))
+
+
 def main() -> None:
     con = build_db.build(TMP_DB)
     build_db.seed(con)
@@ -63,7 +89,7 @@ def main() -> None:
     ms = data["manuscripts"][0]
     check(ms["id"] == "A-0142", "稿件 ID")
     check(len(ms["paragraphs"]) == 3, "正文段落 3 段")
-    check(len(ms["citations"]) == 3, "引用锚点 3 处")
+    check(len(ms["citations"]) == 5, "引用锚点 5 处", len(ms["citations"]))
     check(all("charStart" in c and "charEnd" in c for c in ms["citations"]), "锚点是结构化区间而非文本标记")
     failed = [e["no"] for e in ms["entries"] if e["parseStatus"] == "failed"]
     check(failed == [8], "解析失败条目单独列出", failed)
@@ -117,6 +143,36 @@ def main() -> None:
     for row in client.get("/api/bootstrap").json()["manuscripts"][0]["entries"]:
         edits[row["no"]] = row
     check(edits[12]["humanState"] == "unsupported", "种子里的历史复核记录可读回")
+
+    print("== 上传与解析 ==")
+    docx_path = TMP_DB.parent / "稿件.docx"
+    make_docx(docx_path)
+    with docx_path.open("rb") as fh:
+        r = client.post(
+            "/api/manuscripts/upload",
+            files={"file": (docx_path.name, fh, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"title": "解析测试稿件", "author": "示例作者"},
+        )
+    check(r.status_code == 200, "上传并解析成功", r.text[:200])
+    up = r.json()
+    msp, parse = up["manuscript"], up["parse"]
+    check(parse["total"] == 7, "抽出 7 条条目", parse["total"])
+    check(parse["failed"] == 1, "缺年份的那条被判失败", parse["failed"])
+    check(parse["citations"] == 7, "正文引用位置 7 处", parse["citations"])
+    check(msp["status"] == "uploaded", "新稿件状态为待核验", msp["status"])
+    check(all(e["verified"] is False for e in msp["entries"]), "条目一律标为未核验")
+    check(all(e["parseStatus"] == "failed" or e["title"] for e in msp["entries"]), "成功条目都有题名")
+    titles = [p["heading"] for p in msp["paragraphs"] if p["text"] == ""]
+    check(any("引言" in h for h in titles), "章节标题被识别为标题段", titles)
+    no5 = next(e for e in msp["entries"] if e["no"] == 5)
+    check(no5["parseError"].startswith("缺少年份"), "失败原因写清", no5["parseError"])
+
+    r = client.post(
+        "/api/manuscripts/upload",
+        files={"file": ("x.pdf", b"%PDF-1.4", "application/pdf")},
+        data={"title": "t"},
+    )
+    check(r.status_code == 415, "PDF 明确拒绝而不是静默失败", r.status_code)
 
     print(f"\n全部 {passed} 项通过")
 

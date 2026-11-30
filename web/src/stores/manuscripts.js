@@ -164,6 +164,13 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     return rule
   }
 
+  /** 上传并解析。返回 { manuscript, parse }，页面直接用结果做展示。 */
+  async function upload(file, meta = {}) {
+    const res = await api.upload(file, meta)
+    if (res?.manuscript) items.value = [res.manuscript, ...items.value]
+    return res
+  }
+
   return {
     items,
     rule,
@@ -184,5 +191,6 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     globalQueue,
     unreviewedCount,
     updateRule,
+    upload,
   }
 })

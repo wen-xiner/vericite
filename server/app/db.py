@@ -29,7 +29,10 @@ def connect() -> sqlite3.Connection:
     path = db_path()
     if not path.exists():
         raise RuntimeError(f"数据库不存在：{path}，先跑 python server/build_db.py --seed")
-    con = sqlite3.connect(path)
+    # check_same_thread=False：FastAPI 把同步依赖丢线程池执行，而 async 路由跑在
+    # 事件循环线程，连接可能跨线程使用。Python 的 sqlite3 内部有锁，且我们每请求
+    # 一个连接、不共享，所以关掉这个检查是安全的；不关会直接抛 ProgrammingError。
+    con = sqlite3.connect(path, check_same_thread=False)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con

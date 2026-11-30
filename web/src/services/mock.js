@@ -58,6 +58,55 @@ export const mockApi = {
     return { manuscripts: clone(db.manuscripts), rule: { ...db.rule } }
   },
 
+  /**
+   * 假数据版上传：复制一份演示稿件，条目全部回到「未核验」。
+   * 行为跟真后端一致（返回 { manuscript, parse }），前端不用分叉写逻辑。
+   */
+  async upload(file, { title = '', author = '' } = {}) {
+    await delay(900) // 模拟解析耗时，让加载态看得见
+    const src = db.manuscripts.find((m) => m.demo)
+    if (!src) throw new Error('演示数据缺失')
+
+    const seq = db.manuscripts.length + 142
+    const ms = clone(src)
+    ms.id = `A-${String(seq).padStart(4, '0')}`
+    ms.title = title.trim() || (file?.name || '').replace(/\.\w+$/, '') || '未命名稿件'
+    ms.authors = author.trim() ? [author.trim()] : ['示例作者']
+    ms.ownerId = 1
+    ms.status = 'uploaded'
+    ms.currentVersion = 1
+    ms.versions = [{ no: 1, uploadedAt: stamp(), entryCount: ms.entries.length }]
+    ms.issued = null
+    ms.returned = null
+    ms.task = { state: 'idle', done: 0, total: 0, degraded: 0, startedAt: '', finishedAt: '' }
+    ms.entries = ms.entries.map((e) => ({
+      ...e,
+      layers: {},
+      humanState: null,
+      humanReason: '',
+      reviewer: '',
+      decidedAt: '',
+      verified: false,
+    }))
+
+    db.manuscripts.unshift(ms)
+
+    const ok = ms.entries.filter((e) => e.parseStatus === 'ok')
+    const failed = ms.entries.filter((e) => e.parseStatus !== 'ok')
+    return {
+      manuscript: clone(ms),
+      parse: {
+        total: ms.entries.length,
+        ok: ok.length,
+        failed: failed.length,
+        paragraphs: (ms.paragraphs || []).length,
+        citations: (ms.citations || []).length,
+        warnings: ['假数据模式：解析结果由演示稿件复制，不代表真实文件的解析质量'],
+        failedEntries: failed.map((e) => ({ no: e.no, reason: e.parseError })),
+      },
+    }
+  },
+
   async decide(msId, no, { state, reason, reviewer }) {
     await delay(120)
     const ms = findMs(msId)

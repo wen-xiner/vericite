@@ -68,3 +68,6 @@ Thumbs.db
 server/*.db
 server/*.db-journal
 server/*.db-wal
+
+# 上传的稿件原件（可由用户重新上传）
+server/uploads/

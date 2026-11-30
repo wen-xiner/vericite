@@ -115,8 +115,8 @@ defineExpose({ scrollToCitation })
 <template>
   <div class="doc">
     <section v-for="p in paragraphs" :key="seqOf(p)" class="sec">
-      <h3 class="h">{{ p.heading }}</h3>
-      <p class="para">
+      <h3 v-if="p.heading" class="h">{{ p.heading }}</h3>
+      <p v-if="p.text" class="para">
         <template v-for="(seg, i) in segments(p)" :key="seg.key || i">
           <span v-if="seg.type === 'text'">{{ seg.value }}</span>
           <button
