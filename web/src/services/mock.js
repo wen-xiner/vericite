@@ -79,9 +79,10 @@ export const mockApi = {
     ms.issued = null
     ms.returned = null
     ms.task = { state: 'idle', done: 0, total: 0, degraded: 0, startedAt: '', finishedAt: '' }
+    // 保留 layers：假数据模式下"发起核验"就是把这些预置结论标记为生效，
+    // 真后端会真的跑三层。前端看不到差别，但结论本身是编的。
     ms.entries = ms.entries.map((e) => ({
       ...e,
-      layers: {},
       humanState: null,
       humanReason: '',
       reviewer: '',
@@ -159,5 +160,44 @@ export const mockApi = {
     await delay(80)
     Object.assign(db.rule, patch)
     return { rule: { ...db.rule } }
+  },
+
+  /**
+   * 假数据版核验：不走 LLM，直接把演示稿件里预置的三层结论"生效"。
+   * 前端看到的进度、结论、状态流转与真后端一致，但结论内容是编的——
+   * 所以界面上有「骨架·假数据」标签，别把它当成真实核验结果。
+   */
+  async verify(msId, opts = {}) {
+    await delay(700)
+    const ms = findMs(msId)
+    if (!ms) throw new Error('稿件不存在')
+    const total = (ms.entries || []).filter((e) => e.parseStatus === 'ok').length
+    ms.entries.forEach((e) => {
+      if (e.parseStatus === 'ok') e.verified = true
+    })
+    ms.status = 'reviewing'
+    ms.task = {
+      state: 'done',
+      done: total,
+      total,
+      degraded: ms.entries.filter((e) => e.layers?.existence === 'unverified').length,
+      startedAt: stamp(),
+      finishedAt: stamp(),
+    }
+    return { taskId: 1, state: 'done', done: total, total, degraded: ms.task.degraded, reused: false }
+  },
+
+  async task() {
+    await delay(60)
+    const ms = db.manuscripts.find((m) => m.task && m.task.state === 'done') || db.manuscripts[0]
+    const t = ms.task || { state: 'idle', done: 0, total: 0, degraded: 0 }
+    return { taskId: 1, ...t, startedAt: t.startedAt || '', finishedAt: t.finishedAt || '', error: '' }
+  },
+
+  async tasks(msId) {
+    await delay(60)
+    const ms = findMs(msId)
+    const t = ms?.task || { state: 'idle', done: 0, total: 0, degraded: 0 }
+    return { tasks: [{ taskId: 1, ...t, startedAt: '', finishedAt: '', error: '' }] }
   },
 }

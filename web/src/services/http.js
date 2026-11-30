@@ -51,7 +51,6 @@ export const httpApi = {
 
   decide: (msId, no, payload) =>
     request(`/api/manuscripts/${msId}/entries/${no}/decide`, { method: 'POST', body: payload }),
-
   refill: (msId, no, patch) =>
     request(`/api/manuscripts/${msId}/entries/${no}/refill`, { method: 'POST', body: { patch } }),
 
@@ -59,4 +58,15 @@ export const httpApi = {
     request(`/api/manuscripts/${msId}/issue`, { method: 'POST', body: payload }),
 
   updateRule: (patch) => request('/api/rules', { method: 'PATCH', body: patch }),
+
+  /** 发起核验任务，立刻返回 taskId；进度靠 task() 轮询 */
+  verify: (msId, opts = {}) =>
+    request(`/api/manuscripts/${msId}/verify`, {
+      method: 'POST',
+      body: { remote: true, useLlm: true, ...opts },
+    }),
+
+  task: (taskId) => request(`/api/tasks/${taskId}`),
+
+  tasks: (msId) => request(`/api/manuscripts/${msId}/tasks`),
 }

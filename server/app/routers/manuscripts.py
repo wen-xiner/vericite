@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..db import get_db, now
 from ..schemas import DecideIn, IssueIn, RefillIn
-from ..serializers import collect_entry, resolve_user_id
+from ..serializers import collect_entry, current_version_id, resolve_user_id
 
 router = APIRouter(prefix="/api/manuscripts", tags=["manuscripts"])
 
@@ -28,18 +28,10 @@ def _ms_or_404(con: sqlite3.Connection, ms_id: str) -> sqlite3.Row:
 
 
 def _current_version_id(con: sqlite3.Connection, ms: sqlite3.Row) -> int:
-    row = con.execute(
-        "SELECT id FROM manuscript_versions WHERE manuscript_id = ? AND version_no = ?",
-        (ms["id"], ms["current_version_no"]),
-    ).fetchone()
-    if not row:
-        row = con.execute(
-            "SELECT id FROM manuscript_versions WHERE manuscript_id = ? ORDER BY version_no DESC LIMIT 1",
-            (ms["id"],),
-        ).fetchone()
-    if not row:
-        raise HTTPException(status_code=409, detail="该稿件还没有任何版本")
-    return row["id"]
+    try:
+        return current_version_id(con, ms)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _entry_or_404(con: sqlite3.Connection, version_id: int, no: int) -> sqlite3.Row:

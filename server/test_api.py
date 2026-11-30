@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -173,6 +174,32 @@ def main() -> None:
         data={"title": "t"},
     )
     check(r.status_code == 415, "PDF 明确拒绝而不是静默失败", r.status_code)
+
+    print("== 核验任务（离线模式，不联网不调模型）==")
+    new_id = msp["id"]
+    r = client.post(f"/api/manuscripts/{new_id}/verify", json={"remote": False, "useLlm": False})
+    check(r.status_code == 200, "发起核验成功", r.text[:200])
+    tid = r.json()["taskId"]
+    task = {}
+    for _ in range(50):
+        time.sleep(0.2)
+        task = client.get(f"/api/tasks/{tid}").json()
+        if task["state"] in ("done", "failed"):
+            break
+    check(task["state"] == "done", "离线模式也能跑完，不卡在重试", task["state"])
+    check(task["done"] == task["total"], "进度走满", (task["done"], task["total"]))
+    check(task["degraded"] == task["total"], "离线时全部标未核验，不硬猜", task["degraded"])
+
+    ms_new = next(m for m in client.get("/api/bootstrap").json()["manuscripts"] if m["id"] == new_id)
+    check(all(e["verified"] for e in ms_new["entries"] if e["parseStatus"] == "ok"), "条目已标记为核验过")
+    check(
+        all(e["layers"]["existence"] == "unverified" for e in ms_new["entries"] if e["parseStatus"] == "ok"),
+        "第一层结论如实记为未核验",
+    )
+    check(ms_new["status"] == "reviewing", "核验后进入复核态", ms_new["status"])
+
+    r = client.post("/api/manuscripts/A-0142/verify", json={"remote": False, "useLlm": False})
+    check(r.status_code == 409, "已签发稿件拒绝重跑核验", r.status_code)
 
     print(f"\n全部 {passed} 项通过")
 

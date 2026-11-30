@@ -314,6 +314,22 @@ def collect_entry(con: sqlite3.Connection, entry_id: int) -> dict | None:
     return build_entry(row, verifs, snaps, review)
 
 
+def current_version_id(con: sqlite3.Connection, ms: sqlite3.Row) -> int:
+    """稿件当前版本。current_version_no 对不上时回落到最大版本号。"""
+    row = con.execute(
+        "SELECT id FROM manuscript_versions WHERE manuscript_id = ? AND version_no = ?",
+        (ms["id"], ms["current_version_no"]),
+    ).fetchone()
+    if not row:
+        row = con.execute(
+            "SELECT id FROM manuscript_versions WHERE manuscript_id = ? ORDER BY version_no DESC LIMIT 1",
+            (ms["id"],),
+        ).fetchone()
+    if not row:
+        raise ValueError("该稿件还没有任何版本")
+    return row["id"]
+
+
 def get_rule(con: sqlite3.Connection) -> dict:
     row = con.execute(
         "SELECT * FROM rule_versions WHERE is_active = 1 ORDER BY created_at DESC LIMIT 1"

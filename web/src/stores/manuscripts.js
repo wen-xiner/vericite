@@ -171,6 +171,19 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     return res
   }
 
+  /** 发起核验，返回 { taskId, state, done, total } */
+  function verify(msId, opts = {}) {
+    return api.verify(msId, opts)
+  }
+
+  function task(taskId) {
+    return api.task(taskId)
+  }
+
+  function tasks(msId) {
+    return api.tasks(msId)
+  }
+
   return {
     items,
     rule,
@@ -192,5 +205,8 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     unreviewedCount,
     updateRule,
     upload,
+    verify,
+    task,
+    tasks,
   }
 })

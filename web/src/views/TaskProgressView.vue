@@ -8,45 +8,100 @@ const router = useRouter()
 const store = useManuscriptStore()
 
 const ms = computed(() => store.byId(route.params.id))
-const task = computed(() => ms.value?.task || { state: 'idle', done: 0, total: 0, degraded: 0 })
 
-const running = ref(task.value.state === 'running')
-const done = ref(task.value.done)
-const total = ref(task.value.total || 1)
+const taskId = ref(null)
+const state = ref('idle') // idle | queued | running | done | failed
+const done = ref(0)
+const total = ref(0)
+const degraded = ref(0)
+const taskNote = ref('')
+const actionError = ref('')
+const busy = ref(false)
 let timer = null
 
-const pct = computed(() => Math.round((Math.min(done.value, total.value) / total.value) * 100))
-
-const degradedEntries = computed(
-  () => store.entryViews(ms.value).filter((e) => e.layers?.existence === 'unverified')
+const running = computed(() => state.value === 'queued' || state.value === 'running')
+const finished = computed(() => state.value === 'done')
+const pct = computed(() =>
+  total.value ? Math.round((Math.min(done.value, total.value) / total.value) * 100) : 0
 )
 
-// 后端约定：批量核验以任务形式异步执行，前端轮询任务标识拿进度。
-// 骨架阶段用定时器模拟，接后端时把 tick() 换成 setInterval(fetchTask, 1500) 即可。
-function start() {
-  running.value = true
-  done.value = 0
-  timer = window.setInterval(() => {
-    if (done.value >= total.value) {
-      stop()
-      return
-    }
-    done.value += 1
-  }, 420)
+const degradedEntries = computed(() =>
+  store.entryViews(ms.value).filter((e) => e.layers?.existence === 'unverified')
+)
+
+function apply(t) {
+  if (t.taskId != null) taskId.value = t.taskId
+  state.value = t.state || 'idle'
+  done.value = t.done || 0
+  total.value = t.total || 0
+  degraded.value = t.degraded || 0
+  taskNote.value = t.error || ''
 }
 
-function stop() {
-  running.value = false
+/** 进页面先看有没有未完成/已完成的任务，避免刷新后丢失进度 */
+async function loadExisting() {
+  if (!ms.value) return
+  try {
+    const res = await store.tasks(ms.value.id)
+    const latest = res?.tasks?.[0]
+    if (!latest || latest.state === 'idle') return
+    apply(latest)
+    if (running.value) startPolling()
+    else if (finished.value) await store.bootstrap(true)
+  } catch {
+    /* 拿不到历史任务不影响重新发起 */
+  }
+}
+
+async function startVerify() {
+  if (busy.value) return
+  busy.value = true
+  actionError.value = ''
+  try {
+    const res = await store.verify(ms.value.id)
+    apply(res)
+    if (res.state === 'done') {
+      await store.bootstrap(true)
+      return
+    }
+    startPolling()
+  } catch (e) {
+    actionError.value = e?.message || '发起核验失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+function startPolling() {
+  stopPolling()
+  timer = window.setInterval(poll, 1500)
+}
+
+async function poll() {
+  if (!taskId.value) return
+  try {
+    const t = await store.task(taskId.value)
+    apply(t)
+    if (!running.value) {
+      stopPolling()
+      // 核验写的是 verifications 表，必须重新拉一次才有新的三层结论
+      await store.bootstrap(true)
+    }
+  } catch (e) {
+    actionError.value = e?.message || '进度获取失败'
+    stopPolling()
+  }
+}
+
+function stopPolling() {
   if (timer) {
     window.clearInterval(timer)
     timer = null
   }
 }
 
-onMounted(() => {
-  if (running.value) start()
-})
-onUnmounted(stop)
+onMounted(loadExisting)
+onUnmounted(stopPolling)
 </script>
 
 <template>
@@ -58,8 +113,8 @@ onUnmounted(stop)
           <div class="tiny">{{ ms.id }} · v{{ ms.currentVersion }} · 规则 {{ ms.ruleVersion }}</div>
         </div>
         <div class="state">
-          <span class="pill" :class="running ? 'run' : 'done'">
-            {{ running ? '核验中' : done >= total ? '已完成' : '已暂停' }}
+          <span class="pill" :class="running || finished ? 'run' : 'done'">
+            {{ running ? '核验中' : finished ? '已完成' : state === 'failed' ? '失败' : '未开始' }}
           </span>
         </div>
       </div>
@@ -67,17 +122,23 @@ onUnmounted(stop)
       <div class="bar"><span :style="{ width: pct + '%' }" /></div>
 
       <div class="row2">
-        <span class="tiny">已核验 {{ Math.min(done, total) }} / {{ total }} 条</span>
+        <span class="tiny">已核验 {{ Math.min(done, total) }} / {{ total || '—' }} 条</span>
         <span class="tiny">{{ pct }}%</span>
       </div>
 
+      <div v-if="actionError" class="err">{{ actionError }}</div>
+      <div v-if="taskNote" class="tasknote">{{ taskNote }}</div>
+
       <div class="actions">
-        <button v-if="!running && done < total" class="primary" @click="start">模拟推进（骨架用）</button>
-        <button v-if="running" @click="stop">暂停</button>
-        <button v-if="done >= total" class="primary" @click="router.push({ name: 'manuscript', params: { id: ms.id } })">
+        <button v-if="!running && !finished" class="primary" :disabled="busy" @click="startVerify">
+          {{ busy ? '发起中…' : '发起核验' }}
+        </button>
+        <button v-if="running" disabled>正在进行，请稍候</button>
+        <button v-if="finished" class="primary" @click="router.push({ name: 'manuscript', params: { id: ms.id } })">
           查看条目
         </button>
-        <span class="tiny note">离开本页不会中断后台任务；接后端后进度靠轮询任务标识获得。</span>
+        <button v-if="finished" @click="router.push({ name: 'review' })">去复核</button>
+        <span class="tiny note">离开本页不会中断后台任务；进度靠轮询任务标识获得。</span>
       </div>
     </div>
 
@@ -119,6 +180,25 @@ onUnmounted(stop)
 .row2 { display: flex; justify-content: space-between; margin-top: 6px; }
 .actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .note { margin-left: auto; }
+
+.err {
+  margin-top: 10px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--state-notfound-bg);
+  color: var(--state-notfound-fg);
+}
+.tasknote {
+  margin-top: 10px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+}
 
 .block { padding: 14px 18px; }
 .block-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; margin-bottom: 8px; }
