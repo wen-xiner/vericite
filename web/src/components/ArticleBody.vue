@@ -4,37 +4,60 @@ import { getState, stateStyle } from '@/domain/states'
 
 /**
  * 正文渲染 + 引用角标。
- * 角标就地染色 = 五态，点击后通知右侧条目列表；外部选中条目时反向滚动定位。
  *
- * 注意：这里按 [[n]] 标记切分只是骨架的临时做法。正式实现由解析阶段直接
- * 给出结构化 range（段落序号 + 段内起止），否则换版本后定位会整体漂移。
+ * 角标位置来自 manuscript.citations，不再依赖正文里的任何标记文本：
+ *   { entryNo, paragraphSeq, charStart, charEnd }，偏移相对整段，
+ *   零宽（charStart === charEnd）表示"此处插入角标"。
+ *
+ * 同一篇文献可以在正文多处被引，所以角标的 key 用「段落序号:偏移」而不是 entryNo，
+ * 否则两处角标会互相覆盖，跳转也会跳错地方。
  */
 const props = defineProps({
   paragraphs: { type: Array, default: () => [] },
   entries: { type: Array, default: () => [] },
+  citations: { type: Array, default: () => [] },
   selectedNo: { type: Number, default: null },
 })
 const emit = defineEmits(['select'])
 
 const byNo = computed(() => new Map(props.entries.map((e) => [e.no, e])))
+
+const citesBySeq = computed(() => {
+  const map = new Map()
+  for (const c of props.citations) {
+    const seq = c.paragraphSeq
+    if (!map.has(seq)) map.set(seq, [])
+    map.get(seq).push(c)
+  }
+  for (const list of map.values()) list.sort((a, b) => a.charStart - b.charStart)
+  return map
+})
+
 const citeEls = ref({})
 const flashing = ref(null)
 
-function setRef(no, el) {
-  if (el) citeEls.value[no] = el
+function setRef(key, el) {
+  if (el) citeEls.value[key] = el
 }
 
-function segments(text) {
+function seqOf(p) {
+  return p.seq ?? p.id
+}
+
+function segments(p) {
+  const text = p.text || ''
+  const list = citesBySeq.value.get(seqOf(p)) || []
+  if (!list.length) return [{ type: 'text', value: text }]
+
   const out = []
-  const re = /\[\[(\d+)\]\]/g
-  let last = 0
-  let m
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push({ type: 'text', value: text.slice(last, m.index) })
-    out.push({ type: 'cite', no: Number(m[1]) })
-    last = m.index + m[0].length
+  let cursor = 0
+  for (const c of list) {
+    const at = Math.max(0, Math.min(c.charStart, text.length))
+    if (at > cursor) out.push({ type: 'text', value: text.slice(cursor, at) })
+    out.push({ type: 'cite', no: c.entryNo, key: `${seqOf(p)}:${c.charStart}` })
+    cursor = Math.max(at, Math.min(c.charEnd ?? at, text.length))
   }
-  if (last < text.length) out.push({ type: 'text', value: text.slice(last) })
+  if (cursor < text.length) out.push({ type: 'text', value: text.slice(cursor) })
   return out
 }
 
@@ -45,7 +68,12 @@ function entryOf(no) {
 function citeStyle(no) {
   const e = entryOf(no)
   if (!e || !e.state) {
-    return { color: 'var(--state-pending-fg)', borderColor: 'var(--state-pending-line)', borderStyle: 'dashed', background: '#fff' }
+    return {
+      color: 'var(--state-pending-fg)',
+      borderColor: 'var(--state-pending-line)',
+      borderStyle: 'dashed',
+      background: '#fff',
+    }
   }
   return { ...stateStyle(e.state), borderStyle: 'solid' }
 }
@@ -56,15 +84,26 @@ function citeTitle(no) {
   return `[${no}] ${getState(e.state).label} · ${e.title || e.raw}`
 }
 
+function findCitation(no) {
+  for (const [seq, list] of citesBySeq.value) {
+    const hit = list.find((c) => c.entryNo === no)
+    if (hit) return { ...hit, seq }
+  }
+  return null
+}
+
 async function scrollToCitation(no) {
   if (!no) return
   await nextTick()
-  const el = citeEls.value[no]
+  const hit = findCitation(no)
+  if (!hit) return
+  const key = `${hit.seq}:${hit.charStart}`
+  const el = citeEls.value[key]
   if (!el) return
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  flashing.value = no
+  flashing.value = key
   window.setTimeout(() => {
-    if (flashing.value === no) flashing.value = null
+    if (flashing.value === key) flashing.value = null
   }, 1200)
 }
 
@@ -75,16 +114,16 @@ defineExpose({ scrollToCitation })
 
 <template>
   <div class="doc">
-    <section v-for="p in paragraphs" :key="p.id" class="sec">
+    <section v-for="p in paragraphs" :key="seqOf(p)" class="sec">
       <h3 class="h">{{ p.heading }}</h3>
       <p class="para">
-        <template v-for="(seg, i) in segments(p.text)" :key="i">
+        <template v-for="(seg, i) in segments(p)" :key="seg.key || i">
           <span v-if="seg.type === 'text'">{{ seg.value }}</span>
           <button
             v-else
-            :ref="(el) => setRef(seg.no, el)"
+            :ref="(el) => setRef(seg.key, el)"
             class="cite"
-            :class="{ on: selectedNo === seg.no, flash: flashing === seg.no }"
+            :class="{ on: selectedNo === seg.no, flash: flashing === seg.key }"
             :style="citeStyle(seg.no)"
             :title="citeTitle(seg.no)"
             @click.stop="emit('select', seg.no)"

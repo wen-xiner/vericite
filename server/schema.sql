@@ -103,6 +103,8 @@ CREATE INDEX idx_entries_version ON entries(version_id);
 CREATE INDEX idx_entries_title   ON entries(title);
 
 -- 正文引用位置：条目与正文的对应关系，是双向定位与"归属错位"判断的物理依据
+-- 偏移相对整段文本，零宽（char_start == char_end）表示"此处插入角标"。
+-- 同一条目可以在正文多处被引，所以唯一键必须带上位置，不能只用 entry_no。
 CREATE TABLE citations (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   version_id    INTEGER NOT NULL,

@@ -21,7 +21,7 @@ const queue = computed(() => (ms.value?.demo ? store.reviewQueue(ms.value) : [])
 
 /** 作者越权访问他人稿件：当成不存在，不提示「无权限」，避免暴露稿件存在性 */
 const forbidden = computed(
-  () => session.role === 'author' && ms.value && ms.value.ownerId !== 'u-author-1'
+  () => session.role === 'author' && ms.value && ms.value.ownerId !== session.userId
 )
 
 const selectedNo = ref(null)
@@ -104,6 +104,7 @@ function goWorkbench() {
           <ArticleBody
             :paragraphs="ms.paragraphs"
             :entries="entries"
+            :citations="ms.citations || []"
             :selected-no="selectedNo"
             @select="select"
           />

@@ -32,11 +32,21 @@ function findEntry(ms, no) {
   return ms?.entries?.find((e) => e.no === Number(no)) || null
 }
 
+// 与 server/build_db.py 的种子账号一一对应，方便两边对拍
+const DEMO_USERS = {
+  author: { userId: 1, name: '示例作者' },
+  reviewer: { userId: 2, name: '示例核查员' },
+  editor: { userId: 3, name: '示例终审编辑' },
+  admin: { userId: 4, name: '示例管理员' },
+}
+
 export const mockApi = {
   /** 骨架阶段只记身份，不做密码校验 */
   async login(role) {
     await delay(80)
-    return { role }
+    const u = DEMO_USERS[role]
+    if (!u) throw new Error(`没有角色为 ${role} 的账号`)
+    return { role, ...u }
   },
 
   /**

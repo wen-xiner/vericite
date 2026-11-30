@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "dev:api": "vite --mode http",
+    "build": "vite build --mode http",
+    "build:mock": "vite build --mode mock",
     "preview": "vite preview",
-    "build:single": "vite build --config vite.config.single.js"
+    "build:single": "vite build --config vite.config.single.js --mode mock"
   },
   "dependencies": {
     "pinia": "^2.3.0",

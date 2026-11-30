@@ -23,9 +23,9 @@ const TABS = [
 
 const rows = computed(() => {
   let list = store.items
-  // 作者只能看到自己的稿件；这里是演示数据里的归属判断，
-  // 真实实现必须在接口层按 ownerId 过滤，不能靠前端藏
-  if (session.role === 'author') list = list.filter((m) => m.ownerId === 'u-author-1')
+  // 作者只能看到自己的稿件。前端这层只是不让界面难看，
+  // 真正的隔离必须在接口层按 owner_id 过滤——否则改个请求就能拿到别人的稿
+  if (session.role === 'author') list = list.filter((m) => m.ownerId === session.userId)
   if (tab.value) list = list.filter((m) => m.status === tab.value)
   return list
 })

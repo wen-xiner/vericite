@@ -13,7 +13,15 @@ const store = useManuscriptStore()
 const title = computed(() => route.meta.title || '')
 
 // 启动数据在这里拉一次；子页面直接读 store，不必各自处理加载态
-onMounted(() => {
+onMounted(async () => {
+  // 老会话只有 role、没有 userId 时补一次登录，否则作者身份判断会误判
+  if (session.role && !session.userId) {
+    try {
+      await session.login(session.role)
+    } catch {
+      /* 补不到就让接口层去拦，界面不因此卡住 */
+    }
+  }
   store.bootstrap()
 })
 

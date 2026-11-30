@@ -124,10 +124,12 @@ def seed(con: sqlite3.Connection) -> None:
     )
 
     # ---- 正文段落（v2）----
+    # 文本是纯文本，不带任何引用标记；引用位置全部由 citations 表给。
+    # 这里的文本与 web/src/mock/manuscripts.js 保持一致，偏移也一并核对过。
     paras = [
-        (1, 1, "3.1 检索增强的基本形态", "检索增强生成把外部知识引入生成过程，缓解了参数化记忆的时效性问题[3]，并在开放域问答上取得稳定收益[7]。"),
-        (2, 2, "3.2 幻觉的成因", "引入检索并不消除幻觉，只是把错误来源从参数化记忆转移到上下文。RAG 系统的幻觉主要来源于检索结果与生成器之间的语义鸿沟[12]，该问题在长文档场景下更为显著[18]。"),
-        (3, 3, "3.3 自我修正的边界", "自反思与自我修正机制被用于压缩这一差距[23]，但其在检索噪声下的鲁棒性仍缺乏系统评估[24]。"),
+        (1, 1, "3.1 检索增强的基本形态", "检索增强生成把外部知识引入生成过程，缓解了参数化记忆的时效性问题。"),
+        (2, 2, "3.2 幻觉的成因", "引入检索并不消除幻觉，只是把错误来源从参数化记忆转移到上下文。RAG 系统的幻觉主要来源于检索结果与生成器之间的语义鸿沟，该问题在长文档场景下更为显著。"),
+        (3, 3, "3.3 自我修正的边界", "自反思与自我修正机制被用于压缩这一差距，但其在检索噪声下的鲁棒性仍缺乏系统评估。另有工作把该差距归因于解码策略，并主张在训练阶段引入引用约束。"),
     ]
     con.executemany(
         "INSERT INTO manuscript_paragraphs (id, version_id, seq, heading, text) VALUES (?, 2, ?, ?, ?)",
@@ -164,11 +166,16 @@ def seed(con: sqlite3.Connection) -> None:
             (eid, no, raw, title, authors, year, venue, doi, aid, abstract, status, err, ts),
         )
 
-    # ---- 引用位置（UTF-16 偏移；这里按字符近似填写，正式抽取时由解析器给）----
+    # ---- 引用位置 ----
+    # 偏移是相对整段的 UTF-16 下标，零宽（start == end）= 在此处插入角标。
+    # 这批数字不是估的：先把段落文本里的标记位置量出来，再填进来。
+    # 只登记种子数据里真实存在的条目号（外键约束 + 报告要能对上条目）。
     citations = [
-        (2, 3, 1, 27, 30),
-        (2, 12, 2, 0, 63),
-        (2, 18, 2, 66, 86),
+        (2, 3, 1, 32, 32),
+        (2, 12, 2, 60, 60),
+        (2, 18, 2, 75, 75),
+        (2, 24, 3, 39, 39),
+        (2, 31, 3, 70, 70),
     ]
     con.executemany(
         "INSERT INTO citations (version_id, entry_no, paragraph_seq, char_start, char_end) VALUES (?, ?, ?, ?, ?)",
@@ -304,11 +311,17 @@ def check(con: sqlite3.Connection) -> None:
     for no, err in q("SELECT no, parse_error FROM entries WHERE parse_status='failed'"):
         print(f"  #{no} {err}")
 
-    print("\n== 正文引用 ↔ 条目 关联 ==")
-    for seq, no, s, e in q(
-        "SELECT paragraph_seq, entry_no, char_start, char_end FROM citations ORDER BY paragraph_seq, char_start"
+    print("\n== 正文引用 ↔ 条目 关联（▮ = 角标插入点）==")
+    for seq, no, s, e, text in q(
+        """SELECT c.paragraph_seq, c.entry_no, c.char_start, c.char_end, p.text
+             FROM citations c
+             JOIN manuscript_paragraphs p
+               ON p.version_id = c.version_id AND p.seq = c.paragraph_seq
+            ORDER BY c.paragraph_seq, c.char_start"""
     ):
-        print(f"  段落{seq} 偏移[{s},{e}) → 条目#{no}")
+        flag = "" if 0 <= s <= len(text) else "  ⚠ 偏移越界"
+        around = text[max(0, s - 12):s] + "▮" + text[s:s + 12]
+        print(f"  段落{seq} @{s} → 条目#{no}  …{around}…{flag}")
 
 
 def main() -> None:

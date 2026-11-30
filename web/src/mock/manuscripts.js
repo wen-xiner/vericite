@@ -12,7 +12,7 @@ export const MANUSCRIPTS = [
     id: 'A-0142',
     title: '检索增强生成中的引用可靠性',
     authors: ['作者一', '作者二'],
-    ownerId: 'u-author-1',
+    ownerId: 1,
     demo: true,
     status: 'reviewing',
     statusLabel: '复核中',
@@ -25,22 +25,41 @@ export const MANUSCRIPTS = [
     issued: null,
     task: { state: 'done', done: 10, total: 10, degraded: 1, startedAt: '2026-11-27 15:41', finishedAt: '2026-11-27 15:58' },
 
+    // 正文纯文本，引用位置全在下面的 citations 里，正文不掺任何标记。
+    // charStart/charEnd 是相对整段文本的 UTF-16 偏移，零宽（两端相等）表示"此处插入角标"。
     paragraphs: [
       {
-        id: 'p1',
+        id: 1,
+        seq: 1,
         heading: '3.1 检索增强的基本形态',
-        text: '检索增强生成把外部知识引入生成过程，缓解了参数化记忆的时效性问题[[3]]，并在开放域问答上取得稳定收益[[7]]。这一结论在跨语言场景下同样成立[[44]]。',
+        text: '检索增强生成把外部知识引入生成过程，缓解了参数化记忆的时效性问题，并在开放域问答上取得稳定收益。这一结论在跨语言场景下同样成立。',
       },
       {
-        id: 'p2',
+        id: 2,
+        seq: 2,
         heading: '3.2 幻觉的成因',
-        text: '引入检索并不消除幻觉，只是把错误来源从参数化记忆转移到上下文。RAG 系统的幻觉主要来源于检索结果与生成器之间的语义鸿沟[[12]]，该问题在长文档场景下更为显著[[18]]。',
+        text: '引入检索并不消除幻觉，只是把错误来源从参数化记忆转移到上下文。RAG 系统的幻觉主要来源于检索结果与生成器之间的语义鸿沟，该问题在长文档场景下更为显著。',
       },
       {
-        id: 'p3',
+        id: 3,
+        seq: 3,
         heading: '3.3 自我修正的边界',
-        text: '自反思与自我修正机制被用于压缩这一差距[[23]]，但其在检索噪声下的鲁棒性仍缺乏系统评估[[24]]。另有工作把该差距归因于解码策略[[27]]，并主张在训练阶段引入引用约束[[31]]。也有研究用对比学习改造检索器以提升忠实度[[35]]，但解码阶段仍缺少可验证的约束[[41]]。',
+        text: '自反思与自我修正机制被用于压缩这一差距，但其在检索噪声下的鲁棒性仍缺乏系统评估。另有工作把该差距归因于解码策略，并主张在训练阶段引入引用约束。也有研究用对比学习改造检索器以提升忠实度，但解码阶段仍缺少可验证的约束。',
       },
+    ],
+
+    citations: [
+      { entryNo: 3, paragraphSeq: 1, charStart: 32, charEnd: 32 },
+      { entryNo: 7, paragraphSeq: 1, charStart: 47, charEnd: 47 },
+      { entryNo: 44, paragraphSeq: 1, charStart: 63, charEnd: 63 },
+      { entryNo: 12, paragraphSeq: 2, charStart: 60, charEnd: 60 },
+      { entryNo: 18, paragraphSeq: 2, charStart: 75, charEnd: 75 },
+      { entryNo: 23, paragraphSeq: 3, charStart: 19, charEnd: 19 },
+      { entryNo: 24, paragraphSeq: 3, charStart: 39, charEnd: 39 },
+      { entryNo: 27, paragraphSeq: 3, charStart: 55, charEnd: 55 },
+      { entryNo: 31, paragraphSeq: 3, charStart: 70, charEnd: 70 },
+      { entryNo: 35, paragraphSeq: 3, charStart: 91, charEnd: 91 },
+      { entryNo: 41, paragraphSeq: 3, charStart: 106, charEnd: 106 },
     ],
 
     entries: [
@@ -375,7 +394,7 @@ export const MANUSCRIPTS = [
     id: 'A-0139',
     title: '大模型生成文本的事实性评测方法综述',
     authors: ['作者三'],
-    ownerId: 'u-author-2',
+    ownerId: 2,
     demo: false,
     status: 'verifying',
     statusLabel: '核验中',
@@ -389,7 +408,7 @@ export const MANUSCRIPTS = [
     id: 'A-0131',
     title: '面向学位论文的引文规范自动检查',
     authors: ['作者四'],
-    ownerId: 'u-author-1',
+    ownerId: 1,
     demo: false,
     status: 'reviewed',
     statusLabel: '待签发',
@@ -403,7 +422,7 @@ export const MANUSCRIPTS = [
     id: 'A-0120',
     title: '检索器与生成器联合训练的一致性问题',
     authors: ['作者五'],
-    ownerId: 'u-author-3',
+    ownerId: 3,
     demo: false,
     status: 'issued',
     statusLabel: '已签发',
