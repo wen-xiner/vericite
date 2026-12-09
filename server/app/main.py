@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .routers import bootstrap, manuscripts, rules, tasks, upload
+from .routers import audit, bootstrap, manuscripts, qa, rules, tasks, upload
 
 app = FastAPI(
     title="VeriCite API",
@@ -36,6 +36,8 @@ app.include_router(manuscripts.router)
 app.include_router(upload.router)
 app.include_router(tasks.router)
 app.include_router(rules.router)
+app.include_router(qa.router)
+app.include_router(audit.router)
 
 
 @app.get("/api/health", tags=["meta"])
