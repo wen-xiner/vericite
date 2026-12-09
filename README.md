@@ -34,6 +34,17 @@ vericite/
 │   ├── generation/      # LLM 问答 + Prompt 模板 + 纯 LLM 答题器（baseline_llm）+ RAG 答题器（rag_llm）
 │   ├── detection/       # 幻觉检测三层
 │   └── experiments/     # 评测运行器（跑指标表）
+├── server/              # 系统后端（FastAPI + SQLite）
+│   ├── app/                 # 路由 / 序列化 / 核验执行器 / docx 解析
+│   │   └── routers/         # bootstrap / manuscripts / upload / tasks / rules / qa / audit
+│   ├── schema.sql           # 17 张表
+│   ├── build_db.py          # 建库（--seed 灌演示数据 / --check 自检）
+│   └── test_api.py          # 接口冒烟测试（48 项断言，跑临时库，不碰正式数据）
+├── web/                 # 系统前端（Vue3 + Vite + Pinia）
+│   ├── src/domain/          # 五态映射表 + 三层→五态推导（全系统唯一来源）
+│   ├── src/services/        # 数据访问层（mock / http 双实现，VITE_API_MODE 切换）
+│   ├── src/views/           # 页面（含 admin 三页）
+│   └── demo/                # 单文件演示版（npm run build:single 产出，不入库）
 └── experiments/         # 实验记录（配置+结果+核验缓存）
     ├── baseline_llm/            # 纯 LLM 基线，口径 A（中性 prompt，主线）
     ├── baseline_llm_strict/     # 纯 LLM 基线，口径 B（追加诚实性约束，消融对照）
@@ -42,7 +53,7 @@ vericite/
 
 ## 技术栈
 
-- **语言**：Python
+- **语言**：Python（研究链路）+ Python / JavaScript（系统实现）
 - **数据链路**：arXiv API（143 篇，已完成）→ 文档切分 → 向量嵌入入库
   - 当前档位 **摘要级**：文档单元 = 一篇论文，向量取「标题 + 摘要」；全文 PDF 解析留作对照实验
   - PDF 解析器：本机无 Docker / 无 Java，GROBID 跑不起来，预留 pdfplumber 路线
@@ -50,7 +61,8 @@ vericite/
 - **LLM**：API 调用（DeepSeek 或同类，OpenAI 兼容接口）
 - **嵌入**：sentence-transformers + `BAAI/bge-m3`（**多语言**——中文问句检索英文语料，见"知识库与检索"）
 - **向量库**：FAISS（`faiss-cpu`，`IndexFlatIP`）
-- **Web 演示层**：Flask / FastAPI
+- **系统后端**：FastAPI + SQLite（`server/`，17 张表，见"系统实现"）
+- **系统前端**：Vue3 + Vite + Pinia + Vue Router（`web/`，hash 路由，五态表唯一来源在 `src/domain/`）
 
 ## 评测集构建
 
@@ -368,22 +380,15 @@ GROBID 能识别章节结构（title/abstract/section/body/reference），pdfplu
 | MRR | 0.9535 |
 | 正常题 | **248/250 = 99.2%** |
 
-**全文级**（top-k = 10）：见 `experiments/retrieval/recall_fulltext.json`。
+**全文级**（top-k = 10）：结果文件 `experiments/retrieval/recall_fulltext.json` **当前不在仓库里**。
+
+> ⚠️ 索引是本地产物（`corpus/*` 已 gitignore），索引目录现在只剩摘要级那一档。
+> 要补这张表得先重建全文索引、再重跑一次召回评估。
+> **在此之前不要引用全文级的召回数字**，也不要拿摘要级那张表顶替 —— 两档的装置不同，
+> 摘要级的 93.2% 是天花板效应（见下），不是同一件事。
 
 （统计口径 = 340 条带 `gold_arxiv_ids` 的题；60 条伪文献题没有金标来源，不参与召回评估。
 全文级召回按论文去重后返回 top-k **篇**，避免同一篇的多个切片挤占名额。）
-
-| 指标 | 值 |
-|---|---|
-| Recall@1 | **93.2%** |
-| Recall@3 | 97.4% |
-| Recall@5 | 97.7% |
-| Recall@10 | 98.2% |
-| MRR | 0.9535 |
-| 正常题 | **248/250 = 99.2%** |
-
-（统计口径 = 340 条带 `gold_arxiv_ids` 的题；60 条伪文献题没有金标来源，不参与召回评估。
-原始结果见 `experiments/retrieval/recall_abstract.json`。）
 
 > ⚠️ **摘要级的高召回不能用来论证「检索策略好」。** 出题证据的粒度是摘要，知识库的粒度也是摘要，
 > 两者同源 → 检索天然偏易，Recall@1 93% 是**装置造成的天花板效应**，不是模型/检索器的功劳。
@@ -477,6 +482,122 @@ temperature 0.2、同一套 system prompt（仅"是否追加诚实性约束"不�
 **初步解读（待人工核对机制）**：strict 的低幻觉率主要来自"大量拒答"而非"答得更准"，
 且对"凭空引用一篇假文献"这类陷阱帮助有限。这部分要在第 4.4 节消融里结合逐题回答细看。
 
+## 系统实现：两条线共用一套核验
+
+系统有两条使用路径，**共用同一套三层核验装置**：
+
+| | 投稿线 | 问答线 |
+|---|---|---|
+| 入口 | 上传 docx 稿件 | 提问 |
+| 核验对象 | 参考文献条目 | 答案里出现的引用 |
+| 流程 | 上传 → 核验 → 复核 → 签发 → 报告 | 提问 → 检索 → 生成 → 核验 → 结果 |
+| 数据形态 | `manuscripts.kind = 'manuscript'` | `manuscripts.kind = 'qa'` |
+
+### 为什么问答要复用投稿线的核验
+
+如果问答另起一套表、另写一套核验，会带来两个后果：
+
+1. 三层判定、五态推导、证据快照要复制一遍，两份实现必然慢慢跑偏；
+2. 论文里「系统用的就是第 4 章验证过的那套方法」这句话就不成立了。
+
+所以设计成 **一次提问 = 一份 `kind='qa'` 的稿件**：
+
+```
+manuscripts(Q-0003, kind='qa')
+  └── manuscript_versions(v1)
+        ├── manuscript_paragraphs(seq=1..n)   答案正文，按空行切段
+        ├── entries(no=1..n)                  答案里每条引用
+        └── citations                         角标在答案中的位置（UTF-16 偏移）
+```
+
+`verifier.start_verification(con, ms_id, version_id)` **一行没改**。它只认 `version_id`，
+而 entries / citations / verifications / evidence_snapshots 全挂在版本下面 ——
+投稿与问答在它眼里没有区别。
+
+复用清单（这才是这套设计真正省下来的东西）：
+
+| 组件 | 改动 |
+|---|---|
+| 三层核验执行器 `server/app/verifier.py` | 零改动 |
+| 五态推导 `web/src/domain/layers.js` | 零改动 |
+| 证据快照与结论可重放 | 零改动 |
+| 正文 ↔ 条目双向定位 `ArticleBody.vue` | 零改动 |
+| 报告页 `ReportView.vue` | 复用，按 `kind` 隐藏签发区 |
+| 审计日志 | 复用，`action='ask'` 多记一类 |
+
+### 问答侧独有的三个问题
+
+1. **markdown 必须先剥再抽。** 模型回答几乎必然带 `**粗体**`，而正文渲染器只认纯文本。
+   清洗必须在抽取引用**之前**做，顺序反了角标偏移会全错。
+2. **角标范围要覆盖整个引用括号。** 模型写「（arXiv:2306.05212，*标题*）」，
+   只替换 ID 会剩下半截标题，所以定位到 ID 后向外扩到括号边界。
+3. **ID 与标题指向同一篇时归并。** 模型常在同一句话里既给 ID 又给标题，不归并会让
+   核验调用翻倍。⚠️ 评测侧 `run_eval` 的「ID 层 / 标题层分开统计」是硬口径（见上文
+   「结论一」），**不能动**；归并只做在产品侧，两处口径不同是故意的。
+
+### 五类角色与可见范围
+
+| 角色 | 能做什么 | 数据范围 |
+|---|---|---|
+| 读者 / 研究者 | 提问、看带引用的回答、逐条查引用可信度 | 只有自己的问答 |
+| 作者 | 上传稿件、按报告修改后重投 | 只有自己的投稿 |
+| 核查员 | 处理机器判不准的条目、补录 | 全部投稿 |
+| 终审编辑 | 审阅报告、签发 | 全部投稿 |
+| 系统管理员 | 规则阈值、统计、审计 | 全量（含问答） |
+
+可见范围在**数据层**收口（`/api/bootstrap?role=&userId=`），不是前端藏菜单 ——
+改个请求参数拿不到别人的稿，这一条由 `test_api.py` 的断言守着。
+
+### 接口清单
+
+| 接口 | 用途 |
+|---|---|
+| `POST /api/auth/login` | 选身份（骨架阶段不校验密码） |
+| `GET /api/bootstrap` | 启动数据，按 `role` / `userId` 过滤 |
+| `POST /api/manuscripts/upload` | 上传 docx 并同步解析 |
+| `POST /api/manuscripts/{id}/verify` | 起核验任务（后台线程） |
+| `GET /api/tasks/{id}` | 轮询核验进度 |
+| `POST /api/manuscripts/{id}/entries/{no}/decide` | 人工判定 |
+| `POST /api/manuscripts/{id}/entries/{no}/refill` | 补录 |
+| `POST /api/manuscripts/{id}/issue` | 签发 / 退回 |
+| `POST /api/ask` | 提问：检索 + 生成 + 抽引用 + 起核验 |
+| `POST /api/qa/warm` | 预热检索器（含 2.3GB 嵌入模型） |
+| `GET /api/qa`、`GET /api/qa/{id}` | 问答列表与详情 |
+| `GET /api/audit` | 审计日志（登录 / 上传 / 判定 / 补录 / 签发 / 提问） |
+
+### 怎么跑
+
+```bash
+# 后端（要装 fastapi / faiss / python-docx 的解释器，本机是 python/envs/default）
+cd server && python -m uvicorn app.main:app --port 8000
+
+# 前端：mock 假数据，不需要后端
+cd web && npm run dev
+
+# 前端：连真实后端（vite 把 /api 代理到 8000）
+cd web && npm run dev:api
+
+# 单文件演示版：双击就能看，不用起服务
+cd web && npm run build:single      # → web/demo/index.html
+
+# 后端接口测试（跑临时库，不碰正式数据）
+python server/test_api.py           # 48 项断言
+```
+
+### 已知边界（答辩时如实说，别写成已完成）
+
+- **登录不校验密码**，选身份即进入。真实实现要签发 token 并给每个接口加角色校验。
+  现在数据层已经按角色过滤了，但「没有凭证」这件事本身是缺口。
+- **导出 Word 未做**，只有浏览器打印导出 PDF。要做就得在后端把三层结论推导成五态，
+  等于把 `layers.js` 的逻辑复制一份到 Python —— 正是本文档反复强调要避免的
+  「同一套判定出现两个版本」，所以先不做。
+- **问答的引用位置靠字符串回找**。模型改写标题（大小写、空格、缩写）时可能定位不到，
+  此时角标退化为段末零宽插入：不影响判定，只影响角标画在哪。
+- **抽不到引用时不硬凑**：如实记 `citationCount = 0` 且不起核验。模型没给引用本身
+  就是结论（检测器盲区），第 4 章要交代这一类。
+- **核验任务的 `error` 措辞有瑕疵**：arXiv 探测失败时会写「第一层降级为未核验」，
+  但若条目全在本地语料里命中，结论其实是 `confirmed`。措辞与结论不一致，待修。
+
 ## 状态
 
 方向已定稿（2026-09-22）。
@@ -502,13 +623,20 @@ temperature 0.2、同一套 system prompt（仅"是否追加诚实性约束"不�
   结果见 `experiments/retrieval/recall_abstract.json`；**含装置局限说明**，见"知识库与检索"）
 - [x] 知识库构建（**全文级**）：143 篇 PDF 下载 + pdfplumber 解析切分 + 向量入库
   （`fetch_pdfs.py` / `parse_pdfs.py`；README 记了 `x_tolerance` 丢空格这个坑）
-- [ ] **RAG 问答链路**（检索材料注入 prompt + 生成）
-  —— 代码已就绪（`src/generation/rag_llm.py`），dry-run 验证通过（top-1 全部命中 gold），
-  **等 LLM 预算到位后跑全量 400 条**
-- [ ] RAG 与纯 LLM 对比（第 4.3 节）：纯 LLM 基线已有（幻觉率 71.2%），RAG 侧待跑
+  —— ⚠️ 索引与召回结果都是本地产物，当前工作区只剩摘要级一档，**要跑消融前先重建**
+- [x] **RAG 问答链路**（检索材料注入 prompt + 生成）
+  —— 代码已就绪（`src/generation/rag_llm.py`），dry-run 验证通过（top-1 全部命中 gold）；
+  并已产品化为 `POST /api/ask`，读者可在界面上直接提问（见"系统实现"）
+- [ ] **RAG 全量 400 条 + 与纯 LLM 对比**（第 4.3 节）：**等 LLM 预算到位**
+  —— 纯 LLM 基线已有（幻觉率 71.2%），RAG 侧还没跑。这是第 4 章最大的缺口
   —— ⚠️ 陷阱题不做特殊处理（方案甲），T1 的部分优势来自"检索没找到"这个信号本身，论文须拆开谈
 - [ ] 消融实验（第 4.4 节）：切分粒度（摘要级 / 全文级）× top-k × 重排序
 - [ ] 重排序
-- [ ] Web 演示层
+- [x] **Web 系统**：五类角色、两条线（投稿核验 / 文献研读问答），
+  问答复用同一套三层核验；接口 48 项断言全过，逐角色页面与窄屏已验（见"系统实现"）
+- [x] 数据层可见范围隔离（`/api/bootstrap` 按角色过滤，问答线不混入投稿列表）
+- [x] 审计日志接口（登录 / 上传 / 判定 / 补录 / 签发 / 提问）
+- [ ] 登录密码与 token 鉴权（当前选身份即进入，属骨架阶段边界）
+- [ ] 导出 Word（需后端做三层→五态推导，会与前端推导重复，暂缓）
 - [ ] 开题报告与论文各章
 
