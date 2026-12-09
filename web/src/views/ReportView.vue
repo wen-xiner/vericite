@@ -12,6 +12,8 @@ const session = useSessionStore()
 const store = useManuscriptStore()
 
 const ms = computed(() => store.byId(route.params.id))
+/** 问答线（kind='qa'）没有复核与签发，报告页只做「引用核验详情」 */
+const isQa = computed(() => ms.value?.kind === 'qa')
 const entries = computed(() =>
   ms.value ? store.verifiable(ms.value).sort((a, b) => a.no - b.no) : []
 )
@@ -98,7 +100,7 @@ function printReport() {
 
     <article class="report">
       <header class="r-head">
-        <div class="r-kicker">引用核查报告</div>
+        <div class="r-kicker">{{ isQa ? '引用核验详情' : '引用核查报告' }}</div>
         <h1 class="r-title">{{ ms.title }}</h1>
         <div class="r-meta">
           <span>{{ ms.id }}</span>
@@ -137,7 +139,12 @@ function printReport() {
       </section>
 
       <section v-if="summary.counts.pending" class="pending-note">
-        尚有 {{ summary.counts.pending }} 条待人工确认，未产生结论。当前报告不完整，不能作为送外审的依据。
+        <template v-if="isQa">
+          尚有 {{ summary.counts.pending }} 条机器给不出可靠结论，建议点开证据快照对照原文自行判断。
+        </template>
+        <template v-else>
+          尚有 {{ summary.counts.pending }} 条待人工确认，未产生结论。当前报告不完整，不能作为送外审的依据。
+        </template>
       </section>
 
       <section class="items">
@@ -184,14 +191,16 @@ function printReport() {
             <div class="ev-row"><span class="ev-k">获取时间</span><span class="ev-v mono">{{ e.evidence?.fetchedAt || '—' }}</span></div>
             <div class="ev-row"><span class="ev-k">响应摘要</span><span class="ev-v">{{ e.evidence?.response || '—' }}</span></div>
             <div class="ev-note">
-              证据随报告一并保存。作者若对结论有异议，可直接对着证据反驳，而不是只能接受或申诉。
+              {{ isQa
+                ? '证据随本条结果一并保存，可点开对照原文自行核对。'
+                : '证据随报告一并保存。作者若对结论有异议，可直接对着证据反驳，而不是只能接受或申诉。' }}
             </div>
           </div>
         </div>
       </section>
 
       <footer class="r-foot">
-        <div v-if="session.role === 'editor' && !signedAt" class="sign">
+        <div v-if="session.role === 'editor' && !signedAt && !isQa" class="sign">
           <div class="sign-title">终审签发</div>
           <div class="sign-note tiny">
             签发只改变稿件流转状态，不改动任何条目结论；已出具的报告不提供内容修改入口。

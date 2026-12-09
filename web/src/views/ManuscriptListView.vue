@@ -22,9 +22,10 @@ const TABS = [
 ]
 
 const rows = computed(() => {
-  let list = store.items
-  // 作者只能看到自己的稿件。前端这层只是不让界面难看，
-  // 真正的隔离必须在接口层按 owner_id 过滤——否则改个请求就能拿到别人的稿
+  // 这是「稿件」列表，问答（kind='qa'）不属于这里——它只在读者线的提问页出现。
+  // 管理员能拿到全量数据（统计页要用），所以这一层必须自己挡。
+  let list = store.items.filter((m) => m.kind !== 'qa')
+  // 作者只能看到自己的稿件。接口层已按 owner_id 过滤，这里再兜一层。
   if (session.role === 'author') list = list.filter((m) => m.ownerId === session.userId)
   if (tab.value) list = list.filter((m) => m.status === tab.value)
   return list

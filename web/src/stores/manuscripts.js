@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { api } from '@/services'
 import { DEFAULT_RULE, resolveEntry } from '@/domain/layers'
 import { countStates } from '@/domain/states'
+import { useSessionStore } from './session'
 
 /**
  * 稿件与条目。
@@ -15,6 +16,7 @@ import { countStates } from '@/domain/states'
  * 页面只依赖这里暴露的方法，所以接后端时页面一行都不用改。
  */
 export const useManuscriptStore = defineStore('manuscripts', () => {
+  const session = useSessionStore()
   const items = ref([])
   const rule = reactive({ ...DEFAULT_RULE })
 
@@ -23,15 +25,15 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
   const error = ref('')
 
   /**
-   * 启动数据。单机部署、稿件量几十篇，一次全量拉完比每页各自请求简单，
-   * 页面上也不用到处写 loading。数据量变大时再拆成分页接口。
+   * 启动数据。可见范围由角色决定：后端按 role/userId 过滤，不是把全量数据
+   * 下发再让前端藏起来。稿件量几十篇，一次全量拉完比每页各自请求简单。
    */
   async function bootstrap(force = false) {
     if (ready.value && !force) return
     loading.value = true
     error.value = ''
     try {
-      const data = await api.bootstrap()
+      const data = await api.bootstrap({ role: session.role, userId: session.userId })
       items.value = data?.manuscripts || []
       Object.assign(rule, data?.rule || {})
       ready.value = true
@@ -126,10 +128,10 @@ export const useManuscriptStore = defineStore('manuscripts', () => {
     return res?.record || null
   }
 
-  /** 全部复核队列（跨稿件），工作台与队列页共用 */
+  /** 全部复核队列（跨稿件），工作台与队列页共用。问答线不进复核队列。 */
   const globalQueue = computed(() =>
     items.value
-      .filter((m) => m.demo)
+      .filter((m) => m.demo && m.kind !== 'qa')
       .flatMap((m) =>
         reviewQueue(m).map((e) => ({
           ...e,

@@ -14,10 +14,20 @@ const session = useSessionStore()
 const store = useManuscriptStore()
 
 const ms = computed(() => store.byId(route.params.id))
+/** 问答线没有版本迭代、复核与签发，页面上要按 kind 收掉这些动作 */
+const isQa = computed(() => ms.value?.kind === 'qa')
 const entries = computed(() => (ms.value?.demo ? store.verifiable(ms.value) : []))
 const unparsed = computed(() => (ms.value?.demo ? store.unparsed(ms.value) : []))
 const summary = computed(() => (ms.value?.demo ? store.summary(ms.value) : null))
 const queue = computed(() => (ms.value?.demo ? store.reviewQueue(ms.value) : []))
+
+/** 问答线没有「复核中/待签发」，状态要按核验任务说人话 */
+const statusLabel = computed(() => {
+  if (!ms.value) return ''
+  if (!isQa.value) return MANUSCRIPT_STATUS[ms.value.status]?.label || ms.value.status
+  const s = ms.value.task?.state
+  return s === 'running' || s === 'queued' ? '核验中' : '已核验'
+})
 
 /** 作者越权访问他人稿件：当成不存在，不提示「无权限」，避免暴露稿件存在性 */
 const forbidden = computed(
@@ -59,14 +69,14 @@ function goWorkbench() {
             <span class="sep">·</span>
             <span>{{ ms.authors.join('、') }}</span>
             <span class="sep">·</span>
-            <span class="status">{{ MANUSCRIPT_STATUS[ms.status]?.label }}</span>
+            <span class="status">{{ statusLabel }}</span>
             <span class="sep">·</span>
             <span>规则 {{ ms.ruleVersion }}</span>
           </div>
         </div>
 
         <div class="head-actions">
-          <div class="vswitch">
+          <div v-if="!isQa" class="vswitch">
             <span class="tiny">依据版本</span>
             <button
               v-for="v in ms.versions"
@@ -76,11 +86,13 @@ function goWorkbench() {
               @click="version = v.no"
             >v{{ v.no }}</button>
           </div>
-          <button v-if="session.role !== 'author'" @click="router.push({ name: 'task', params: { id: ms.id } })">核验进度</button>
-          <button v-if="session.role !== 'author' && queue.length" class="primary" @click="goWorkbench">
+          <button v-if="!isQa && session.role !== 'author'" @click="router.push({ name: 'task', params: { id: ms.id } })">核验进度</button>
+          <button v-if="!isQa && session.role !== 'author' && queue.length" class="primary" @click="goWorkbench">
             去复核 {{ queue.length }} 条
           </button>
-          <button @click="router.push({ name: 'report', params: { id: ms.id } })">核查报告</button>
+          <button @click="router.push({ name: 'report', params: { id: ms.id } })">
+            {{ isQa ? '核验详情' : '核查报告' }}
+          </button>
         </div>
       </div>
 
@@ -228,4 +240,16 @@ function goWorkbench() {
 }
 .empty-title { font-size: 15px; color: var(--text-1); margin-bottom: 6px; }
 .empty button { margin-top: 12px; }
+
+/* 窄屏：正文与条目列表上下堆叠，整页滚动（固定行高会把正文压扁） */
+@media (max-width: 1080px) {
+  .page { height: auto; }
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    flex: none;
+  }
+  .col-body, .col-list { overflow: visible; }
+  .col-scroll { overflow: visible; }
+}
 </style>
