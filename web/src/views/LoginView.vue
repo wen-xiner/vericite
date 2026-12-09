@@ -51,32 +51,47 @@ function fill(u) {
 
 <template>
   <div class="page">
-    <aside class="brand-side">
-      <div class="brand-top">
+    <aside class="brand-side auth-brand">
+      <div class="brand-top auth-rise">
         <div class="logo">VeriCite</div>
         <div class="tagline">论文引用核验与报告生成系统</div>
       </div>
 
       <ul class="points">
-        <li>
+        <li class="auth-rise auth-d1">
           <span class="p-t">三层核验</span>
           <span class="p-d">存在性 → 支持度 → 溯源，逐条判断引用是否成立</span>
         </li>
-        <li>
+        <li class="auth-rise auth-d2">
           <span class="p-t">两条线共用一套装置</span>
           <span class="p-d">投稿稿件与研读问答，走同一套检测与五态结论</span>
         </li>
-        <li>
+        <li class="auth-rise auth-d3">
           <span class="p-t">结论可追溯</span>
           <span class="p-d">每条判定都留证据快照，报告可签发、可重放</span>
         </li>
       </ul>
 
-      <div class="brand-foot">本科毕业设计 · 2026</div>
+      <div class="stats auth-rise auth-d3">
+        <div class="st">
+          <span class="st-n">143</span>
+          <span class="st-l">篇语料</span>
+        </div>
+        <div class="st">
+          <span class="st-n">3</span>
+          <span class="st-l">层核验</span>
+        </div>
+        <div class="st">
+          <span class="st-n">5</span>
+          <span class="st-l">种结论</span>
+        </div>
+      </div>
+
+      <div class="brand-foot auth-rise auth-d4">本科毕业设计 · 2026</div>
     </aside>
 
     <main class="form-side">
-      <div class="panel">
+      <div class="panel auth-rise auth-d2">
         <h1 class="h">登录</h1>
         <p class="sub">用账号进入系统</p>
 
@@ -85,6 +100,7 @@ function fill(u) {
             <span class="label">账号</span>
             <input
               v-model="username"
+              class="auth-input"
               type="text"
               autocomplete="username"
               placeholder="例如 example_author"
@@ -96,6 +112,7 @@ function fill(u) {
             <span class="label">密码</span>
             <input
               v-model="password"
+              class="auth-input"
               type="password"
               autocomplete="current-password"
               placeholder="至少 6 位"
@@ -103,9 +120,9 @@ function fill(u) {
             />
           </label>
 
-          <div v-if="error" class="err">{{ error }}</div>
+          <div v-if="error" :key="error" class="err auth-shake">{{ error }}</div>
 
-          <button class="primary submit" type="submit" :disabled="busy">
+          <button class="primary submit auth-submit" type="submit" :disabled="busy">
             {{ busy ? '登录中…' : '登录' }}
           </button>
         </form>
@@ -119,20 +136,22 @@ function fill(u) {
           <button class="demo-toggle" type="button" @click="showDemo = !showDemo">
             {{ showDemo ? '收起演示账号' : '查看演示账号' }}
           </button>
-          <div v-if="showDemo" class="demo-list">
-            <button
-              v-for="d in DEMO"
-              :key="d.username"
-              class="demo-item"
-              type="button"
-              @click="fill(d)"
-            >
-              <span class="d-role">{{ d.role }}</span>
-              <span class="d-user">{{ d.username }}</span>
-              <span class="d-pass">demo1234</span>
-            </button>
-            <p class="tiny demo-note">点击任意一行自动填入，密码统一为 demo1234</p>
-          </div>
+          <Transition name="auth-drop">
+            <div v-if="showDemo" class="demo-list">
+              <button
+                v-for="d in DEMO"
+                :key="d.username"
+                class="demo-item"
+                type="button"
+                @click="fill(d)"
+              >
+                <span class="d-role">{{ d.role }}</span>
+                <span class="d-user">{{ d.username }}</span>
+                <span class="d-pass">demo1234</span>
+              </button>
+              <p class="tiny demo-note">点击任意一行自动填入，密码统一为 demo1234</p>
+            </div>
+          </Transition>
         </div>
       </div>
     </main>
@@ -149,8 +168,10 @@ function fill(u) {
 
 /* —— 左：品牌区 —— */
 .brand-side {
+  position: relative;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   padding: 56px 52px;
   background: var(--bg-sunken);
   border-right: 1px solid var(--line-1);
@@ -178,7 +199,34 @@ function fill(u) {
 .p-t { font-size: 13.5px; font-weight: 500; color: var(--text-1); }
 .p-d { font-size: 12px; line-height: 1.7; color: var(--text-2); }
 
-.brand-foot { margin-top: auto; font-size: 11.5px; color: var(--text-3); letter-spacing: 0.5px; }
+/* 关键数字：给左栏一点分量，也顺便把中间的空填掉 */
+.stats {
+  display: flex;
+  gap: 40px;
+  margin-top: 44px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line-1);
+  max-width: 380px;
+}
+.st { display: flex; flex-direction: column; gap: 2px; }
+.st-n {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.st-l { font-size: 11.5px; color: var(--text-3); }
+
+/* 脚注贴底：内容块整体居中后，它不该跟着一起居中 */
+.brand-foot {
+  position: absolute;
+  left: 52px;
+  bottom: 40px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  letter-spacing: 0.5px;
+}
 
 /* —— 右：表单区 —— */
 .form-side {

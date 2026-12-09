@@ -54,13 +54,13 @@ async function submit() {
 
 <template>
   <div class="page">
-    <aside class="brand-side">
-      <div class="brand-top">
+    <aside class="brand-side auth-brand">
+      <div class="brand-top auth-rise">
         <div class="logo">VeriCite</div>
         <div class="tagline">论文引用核验与报告生成系统</div>
       </div>
 
-      <div class="note">
+      <div class="note auth-rise auth-d1">
         <div class="n-t">注册后能做什么</div>
         <ul class="n-list">
           <li>作者：上传 docx 稿件，逐条核验参考文献，按报告修改后重新提交</li>
@@ -71,11 +71,11 @@ async function submit() {
         </p>
       </div>
 
-      <div class="brand-foot">本科毕业设计 · 2026</div>
+      <div class="brand-foot auth-rise auth-d3">本科毕业设计 · 2026</div>
     </aside>
 
     <main class="form-side">
-      <div class="panel">
+      <div class="panel auth-rise auth-d2">
         <h1 class="h">注册</h1>
         <p class="sub">创建一个新账号</p>
 
@@ -84,6 +84,7 @@ async function submit() {
             <span class="label">用户名</span>
             <input
               v-model="username"
+              class="auth-input"
               type="text"
               autocomplete="username"
               placeholder="字母、数字、下划线，3–32 位"
@@ -94,13 +95,20 @@ async function submit() {
 
           <label class="field">
             <span class="label">显示名<span class="opt">（可选）</span></span>
-            <input v-model="displayName" type="text" placeholder="留空则与用户名相同" :disabled="busy" />
+            <input
+              v-model="displayName"
+              class="auth-input"
+              type="text"
+              placeholder="留空则与用户名相同"
+              :disabled="busy"
+            />
           </label>
 
           <label class="field">
             <span class="label">密码</span>
             <input
               v-model="password"
+              class="auth-input"
               type="password"
               autocomplete="new-password"
               placeholder="至少 6 位"
@@ -112,6 +120,7 @@ async function submit() {
             <span class="label">确认密码</span>
             <input
               v-model="confirm"
+              class="auth-input"
               type="password"
               autocomplete="new-password"
               placeholder="再输入一次"
@@ -138,9 +147,9 @@ async function submit() {
             </div>
           </div>
 
-          <div v-if="error" class="err">{{ error }}</div>
+          <div v-if="error" :key="error" class="err auth-shake">{{ error }}</div>
 
-          <button class="primary submit" type="submit" :disabled="!canSubmit">
+          <button class="primary submit auth-submit" type="submit" :disabled="!canSubmit">
             {{ busy ? '创建中…' : '创建账号' }}
           </button>
         </form>
@@ -232,8 +241,9 @@ input:disabled { background: var(--bg-sunken); color: var(--text-3); }
   border: 1px solid var(--line-2);
   border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s ease;
 }
-.role:hover { border-color: var(--accent); }
+.role:hover { border-color: var(--accent); transform: translateY(-1px); }
 .role.on { border-color: var(--accent); background: var(--accent-bg); }
 .r-name { font-size: 13px; font-weight: 500; color: var(--text-1); }
 .r-desc { font-size: 11.5px; line-height: 1.6; color: var(--text-2); }
