@@ -493,6 +493,28 @@ temperature 0.2、同一套 system prompt（仅"是否追加诚实性约束"不�
 | 流程 | 上传 → 核验 → 复核 → 签发 → 报告 | 提问 → 检索 → 生成 → 核验 → 结果 |
 | 数据形态 | `manuscripts.kind = 'manuscript'` | `manuscripts.kind = 'qa'` |
 
+两条线**只有前半段不同**，从核验入口开始走同一套装置：
+
+```mermaid
+flowchart TB
+  subgraph QA["问答线 · 读者"]
+    direction LR
+    A1["提问"] --> A2["检索 top-k"] --> A3["生成答案"] --> A4["抽引用<br/>定位角标"] --> A5["kind='qa' 的稿件"]
+  end
+  subgraph MS["投稿线 · 作者"]
+    direction LR
+    B1["上传 docx"] --> B2["解析条目<br/>与引用锚点"] --> B3["kind='manuscript' 的稿件"]
+  end
+
+  QA ==> CORE
+  MS ==> CORE
+
+  subgraph CORE["共用核验装置 —— 这一整块零改动"]
+    direction LR
+    C0["verifier.start_verification<br/>只认 version_id"] --> C1["第一层<br/>存在性"] --> C2["第二层<br/>支持度"] --> C3["第三层<br/>溯源"] --> C4["五态推导<br/>layers.js"] --> C5["证据快照<br/>报告页"]
+  end
+```
+
 ### 为什么问答要复用投稿线的核验
 
 如果问答另起一套表、另写一套核验，会带来两个后果：
