@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api", tags=["audit"])
 
 ACTION_LABEL = {
     "login": "登录",
+    "register": "注册",
     "upload": "上传稿件",
     "decide": "人工判定",
     "refill": "补录",

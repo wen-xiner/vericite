@@ -1,40 +1,101 @@
-"""登录与启动数据。
+"""登录、注册与启动数据。
 
-骨架阶段的鉴权边界：这里只按角色返回一个账号，不校验密码。
-真实实现要换成 POST /api/auth/login(username, password) → 签发 token，
-后续所有接口用 Depends(require_role(...)) 校验，前端把 token 放进 Authorization。
-在那个之前，任何"前端藏起来"的权限都不算权限。
+鉴权边界要说清楚：**这里校验密码，但不签发 token**。
+登录成功后前端只记住 userId / role，后续接口不校验凭证 —— 也就是说，
+知道 userId 就能直接调接口。真实部署必须补 token 与接口级角色校验，
+在那之前，「前端藏起来」的权限都不算权限。
+
+好消息是数据层的可见范围已经按角色收口了（见 `/api/bootstrap`），
+所以即便绕过前端，也拿不到不属于自己的数据。
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..db import get_db
-from ..schemas import LoginIn
+from ..auth import hash_password, new_salt, verify_password
+from ..db import get_db, now
+from ..schemas import LoginIn, RegisterIn
 from ..serializers import collect_manuscripts, get_rule
 
 router = APIRouter(prefix="/api", tags=["bootstrap"])
 
 
+def _roles_of(con: sqlite3.Connection, user_id: int) -> list[str]:
+    """按授权先后顺序返回角色。兼岗账号（核查员 + 终审）取最先授的那个当默认身份。"""
+    return [
+        r["role_code"]
+        for r in con.execute(
+            "SELECT role_code FROM user_roles WHERE user_id = ? ORDER BY rowid", (user_id,)
+        )
+    ]
+
+
+def _session_payload(row: sqlite3.Row, roles: list[str]) -> dict:
+    return {
+        "userId": row["id"],
+        "name": row["display_name"],
+        "role": roles[0],
+        "roles": roles,
+    }
+
+
 @router.post("/auth/login")
 def login(payload: LoginIn, con: sqlite3.Connection = Depends(get_db)) -> dict:
-    # 优先取「只拥有这一个角色」的账号，其次才是兼岗的。
-    # 否则 editor 会命中同时具备核查权限的那个兼岗账号，撞出错误身份。
     row = con.execute(
-        """SELECT u.id, u.display_name,
-                  (SELECT COUNT(*) FROM user_roles r2 WHERE r2.user_id = u.id) AS role_count
-             FROM users u JOIN user_roles r ON r.user_id = u.id
-            WHERE r.role_code = ?
-            ORDER BY role_count ASC, u.id
-            LIMIT 1""",
-        (payload.role,),
+        "SELECT * FROM users WHERE username = ? AND is_active = 1",
+        (payload.username.strip(),),
     ).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail=f"没有角色为 {payload.role} 的账号")
-    return {"role": payload.role, "name": row["display_name"], "userId": row["id"]}
+    # 账号不存在与密码错误返回同一句话：不告诉对方「这个用户名是存在的」
+    if not row or not verify_password(payload.password, row["password_salt"], row["password_hash"]):
+        raise HTTPException(status_code=401, detail="账号或密码不正确")
+
+    roles = _roles_of(con, row["id"])
+    if not roles:
+        raise HTTPException(status_code=403, detail="该账号尚未分配角色，请联系管理员")
+
+    return _session_payload(row, roles)
+
+
+@router.post("/auth/register")
+def register(payload: RegisterIn, con: sqlite3.Connection = Depends(get_db)) -> dict:
+    username = payload.username.strip()
+    if con.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+        raise HTTPException(status_code=409, detail="用户名已被占用")
+
+    salt = new_salt()
+    ts = now()
+    display = payload.displayName or username
+    try:
+        cur = con.execute(
+            "INSERT INTO users (username, display_name, password_hash, password_salt,"
+            " is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+            (username, display, hash_password(payload.password, salt), salt, ts),
+        )
+    except sqlite3.IntegrityError as exc:  # 并发下 UNIQUE 兜底
+        raise HTTPException(status_code=409, detail="用户名已被占用") from exc
+
+    user_id = cur.lastrowid
+    con.execute(
+        "INSERT INTO user_roles (user_id, role_code) VALUES (?, ?)", (user_id, payload.role)
+    )
+    con.execute(
+        "INSERT INTO audit_logs (user_id, action, target_type, target_id, payload_json, ip,"
+        " created_at) VALUES (?, 'register', 'user', ?, ?, '127.0.0.1', ?)",
+        (
+            user_id,
+            str(user_id),
+            json.dumps({"username": username, "role": payload.role}, ensure_ascii=False),
+            ts,
+        ),
+    )
+    con.commit()
+
+    row = con.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return _session_payload(row, [payload.role])
 
 
 @router.get("/bootstrap")

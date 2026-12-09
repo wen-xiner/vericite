@@ -78,12 +78,40 @@ def main() -> None:
     build_db.seed(con)
     con.close()
 
-    print("== 登录 ==")
-    r = client.post("/api/auth/login", json={"role": "reviewer"})
+    print("== 登录与注册 ==")
+    r = client.post("/api/auth/login", json={"username": "example_reviewer", "password": "demo1234"})
     check(r.status_code == 200 and r.json()["name"] == "示例核查员", "核查员登录", r.text)
-    r = client.post("/api/auth/login", json={"role": "editor"})
-    check(r.status_code == 200 and r.json()["name"] == "示例终审编辑", "终审编辑登录不落到兼岗账号", r.text)
-    check(client.post("/api/auth/login", json={"role": "ghost"}).status_code == 404, "不存在的角色返回 404")
+    check(r.json()["role"] == "reviewer", "兼岗账号默认取先授的角色", r.json())
+    r = client.post("/api/auth/login", json={"username": "example_editor", "password": "demo1234"})
+    check(r.status_code == 200 and r.json()["name"] == "示例终审编辑", "终审编辑登录", r.text)
+    r = client.post("/api/auth/login", json={"username": "example_reviewer", "password": "wrong-pass"})
+    check(r.status_code == 401, "密码错误返回 401", r.status_code)
+    r = client.post("/api/auth/login", json={"username": "nobody", "password": "demo1234"})
+    check(r.status_code == 401, "账号不存在也返回 401，不暴露用户是否存在", r.status_code)
+
+    r = client.post(
+        "/api/auth/register",
+        json={"username": "tester_01", "password": "pass1234", "displayName": "测试读者", "role": "reader"},
+    )
+    check(r.status_code == 200 and r.json()["role"] == "reader", "注册读者成功", r.text)
+    new_uid = r.json()["userId"]
+    r = client.post(
+        "/api/auth/register",
+        json={"username": "tester_01", "password": "pass1234", "role": "author"},
+    )
+    check(r.status_code == 409, "用户名重复被拒", r.status_code)
+    r = client.post(
+        "/api/auth/register",
+        json={"username": "tester_02", "password": "123", "role": "author"},
+    )
+    check(r.status_code == 422, "密码过短被拒", r.status_code)
+    r = client.post(
+        "/api/auth/register",
+        json={"username": "tester_03", "password": "pass1234", "role": "admin"},
+    )
+    check(r.status_code == 422, "自助注册不允许选管理员", r.status_code)
+    r = client.post("/api/auth/login", json={"username": "tester_01", "password": "pass1234"})
+    check(r.status_code == 200 and r.json()["userId"] == new_uid, "新注册账号可登录", r.text)
 
     print("== 启动数据 ==")
     data = bootstrap()
