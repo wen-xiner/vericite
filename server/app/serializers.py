@@ -99,11 +99,34 @@ def build_entry(
     }
 
 
-def collect_manuscripts(con: sqlite3.Connection, only_id: str | None = None) -> list[dict]:
+def collect_manuscripts(
+    con: sqlite3.Connection,
+    only_id: str | None = None,
+    kinds: list[str] | None = None,
+    owner_id: int | None = None,
+) -> list[dict]:
+    """取稿件视图。
+
+    kinds / owner_id 是数据层的可见范围约束，不是「前端藏起来」——
+    bootstrap 必须按角色传这两个参数，否则改个请求就能拿到别人的稿。
+    """
+    where: list[str] = []
+    args: list = []
     if only_id:
-        ms_rows = con.execute("SELECT * FROM manuscripts WHERE id = ?", (only_id,)).fetchall()
-    else:
-        ms_rows = con.execute("SELECT * FROM manuscripts ORDER BY updated_at DESC").fetchall()
+        where.append("id = ?")
+        args.append(only_id)
+    if kinds:
+        where.append(f"kind IN ({_in(list(kinds))})")
+        args.extend(kinds)
+    if owner_id is not None:
+        where.append("owner_id = ?")
+        args.append(owner_id)
+
+    sql = "SELECT * FROM manuscripts"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY updated_at DESC"
+    ms_rows = con.execute(sql, args).fetchall()
     if not ms_rows:
         return []
 
@@ -244,6 +267,8 @@ def collect_manuscripts(con: sqlite3.Connection, only_id: str | None = None) -> 
                 "authors": _jloads(r["authors_json"], []),
                 "ownerId": r["owner_id"],
                 "demo": bool(entries),
+                # manuscript 投稿稿件 / qa 读者提问。前端据此隐藏签发、上传新版本等动作
+                "kind": r["kind"],
                 "status": r["status"],
                 "ruleVersion": r["rule_version"],
                 "currentVersion": r["current_version_no"],

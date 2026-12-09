@@ -38,9 +38,29 @@ def login(payload: LoginIn, con: sqlite3.Connection = Depends(get_db)) -> dict:
 
 
 @router.get("/bootstrap")
-def bootstrap(con: sqlite3.Connection = Depends(get_db)) -> dict:
+def bootstrap(
+    role: str = "",
+    userId: int = 0,
+    con: sqlite3.Connection = Depends(get_db),
+) -> dict:
     """一次性返回启动数据：稿件（含当前版本的段落、引用锚点、条目）与生效规则。
 
-    单机部署、稿件量几十篇，全量返回比每页各自请求简单。数据量涨上来后再分页。
+    可见范围在**数据层**按角色收口，前端菜单只是体验：
+      * reader  → 只有自己的问答（kind='qa'）
+      * author  → 只有自己的投稿（kind='manuscript'）
+      * reviewer/editor → 全部投稿，看不到问答线
+      * admin   → 全量，统计页要按 kind 分开算
     """
-    return {"manuscripts": collect_manuscripts(con), "rule": get_rule(con)}
+    if role == "reader":
+        kinds, owner = ["qa"], (userId or None)
+    elif role == "author":
+        kinds, owner = ["manuscript"], (userId or None)
+    elif role in ("reviewer", "editor"):
+        kinds, owner = ["manuscript"], None
+    else:
+        kinds, owner = None, None
+
+    return {
+        "manuscripts": collect_manuscripts(con, kinds=kinds, owner_id=owner),
+        "rule": get_rule(con),
+    }
