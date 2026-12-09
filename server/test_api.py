@@ -201,6 +201,39 @@ def main() -> None:
     r = client.post("/api/manuscripts/A-0142/verify", json={"remote": False, "useLlm": False})
     check(r.status_code == 409, "已签发稿件拒绝重跑核验", r.status_code)
 
+    print("== 问答（读者线）：只验参数与空库，不加载检索器、不调模型 ==")
+    r = client.post("/api/ask", json={"question": "a"})
+    check(r.status_code == 422, "问题过短被拒，不会去加载模型", r.status_code)
+
+    r = client.get("/api/qa")
+    check(r.status_code == 200 and r.json()["sessions"] == [], "问答列表初始为空", r.text[:120])
+
+    r = client.get("/api/qa/9999")
+    check(r.status_code == 404, "不存在的问答记录返回 404", r.status_code)
+
+    ms_a = next(m for m in bootstrap()["manuscripts"] if m["id"] == "A-0142")
+    check(ms_a["kind"] == "manuscript", "稿件带 kind 字段，投稿线为 manuscript", ms_a.get("kind"))
+
+    print("== 可见范围与审计 ==")
+    r = client.get("/api/bootstrap?role=reviewer&userId=2")
+    check(
+        all(m["kind"] == "manuscript" for m in r.json()["manuscripts"]),
+        "核查员看不到问答线",
+        [m["kind"] for m in r.json()["manuscripts"]],
+    )
+    r = client.get("/api/bootstrap?role=author&userId=1")
+    check(
+        all(m["ownerId"] == 1 for m in r.json()["manuscripts"]),
+        "作者只能拿到自己的稿件",
+        [m["ownerId"] for m in r.json()["manuscripts"]],
+    )
+    r = client.get("/api/audit")
+    check(
+        r.status_code == 200 and isinstance(r.json().get("logs"), list),
+        "审计日志接口可用",
+        r.status_code,
+    )
+
     print(f"\n全部 {passed} 项通过")
 
 
