@@ -38,7 +38,14 @@ async function request(path, { method = 'GET', body } = {}) {
 export const httpApi = {
   login: (role) => request('/api/auth/login', { method: 'POST', body: { role } }),
 
-  bootstrap: () => request('/api/bootstrap'),
+  /** role / userId 决定后端返回哪些稿件——可见范围在数据层收口，前端藏菜单不算隔离 */
+  bootstrap: ({ role = '', userId = 0 } = {}) => {
+    const q = new URLSearchParams()
+    if (role) q.set('role', role)
+    if (userId) q.set('userId', String(userId))
+    const qs = q.toString()
+    return request(`/api/bootstrap${qs ? `?${qs}` : ''}`)
+  },
 
   /** 上传稿件并同步解析。返回 { manuscript, parse } */
   upload: (file, { title = '', author = '' } = {}) => {
@@ -69,4 +76,26 @@ export const httpApi = {
   task: (taskId) => request(`/api/tasks/${taskId}`),
 
   tasks: (msId) => request(`/api/manuscripts/${msId}/tasks`),
+
+  /**
+   * 问答（读者线）。一次调用完成检索 + 生成 + 抽引用 + 起核验，
+   * 返回里带 task，核验进度靠 task() 轮询，完成后用 qaDetail() 取完整条目。
+   */
+  ask: (payload) => request('/api/ask', { method: 'POST', body: payload }),
+
+  /** 预热检索器。首次提问要载嵌入模型，进页面先调这个能省掉那几十秒 */
+  qaWarm: () => request('/api/qa/warm', { method: 'POST' }),
+
+  qaList: (userId) => request(`/api/qa${userId ? `?userId=${userId}` : ''}`),
+
+  /** 单条问答详情，manuscript 结构与稿件详情同构 */
+  qaDetail: (sessionId) => request(`/api/qa/${sessionId}`),
+
+  /** 审计日志：只读，按时间倒序。action 为空表示全部 */
+  audit: ({ limit = 200, action = '' } = {}) => {
+    const q = new URLSearchParams()
+    q.set('limit', String(limit))
+    if (action) q.set('action', action)
+    return request(`/api/audit?${q.toString()}`)
+  },
 }

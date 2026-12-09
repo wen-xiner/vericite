@@ -4,6 +4,15 @@
  */
 
 export const ROLES = {
+  reader: {
+    code: 'reader',
+    label: '读者 / 研究者',
+    desc: '提问、读带引用的回答，逐条查看引用是否可信',
+    home: '/ask',
+    menu: [
+      { label: '提问', to: '/ask' },
+    ],
+  },
   author: {
     code: 'author',
     label: '作者',

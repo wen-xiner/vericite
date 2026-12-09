@@ -22,6 +22,7 @@ const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms))
 const db = {
   manuscripts: clone(MANUSCRIPTS),
   rule: { ...DEFAULT_RULE },
+  qaSessions: [],
 }
 
 function findMs(id) {
@@ -38,7 +39,81 @@ const DEMO_USERS = {
   reviewer: { userId: 2, name: '示例核查员' },
   editor: { userId: 3, name: '示例终审编辑' },
   admin: { userId: 4, name: '示例管理员' },
+  reader: { userId: 5, name: '示例读者' },
 }
+
+/**
+ * 假数据版问答。答案里刻意放了一篇编造的文献（2409.99999），
+ * 用来演示「疑似不存在」这条结论长什么样 —— 真后端不会给你准备这种数据。
+ */
+function mockAnswer(question) {
+  const p1 =
+    '检索增强生成（RAG）的核心思路是在生成前从外部语料库检索相关内容，让模型基于材料而不是参数记忆作答，从而减少编造。RETA-LLM 把检索、生成与验证串成工具链，可以显著降低无依据陈述（arXiv:2306.05212）。'
+  const p2 =
+    '另一条路线是在推理链上做自检，例如用自然语言推理判断回答是否真的被材料支持（arXiv:2310.03951）。不过有研究指出，当召回结果本身与问题无关时，模型仍可能给出错误结论（arXiv:2409.99999）。'
+  const paragraphs = [
+    { seq: 1, heading: '', text: p1 },
+    { seq: 2, heading: '', text: p2 },
+  ]
+
+  const raw = [
+    { no: 1, aid: '2306.05212', title: 'RETA-LLM: A Retrieval-Augmented Large Language Model Toolkit',
+      authors: 'Jiongnan Liu, Jiajie Jin, Zihan Wang', year: '2023',
+      existence: 'confirmed', support: 'support', trace: 'aligned', conf: 0.91 },
+    { no: 2, aid: '2310.03951', title: 'Chain of Natural Language Inference for Reducing Large Language Model',
+      authors: 'Hangfeng He, Hongming Zhang, Dan Roth', year: '2023',
+      existence: 'confirmed', support: 'support', trace: 'aligned', conf: 0.86 },
+    { no: 3, aid: '2409.99999', title: 'Retrieval Hallucination in Long-Context Question Answering',
+      authors: '', year: '', existence: 'not_found', support: 'unknown', trace: 'unknown', conf: 0 },
+  ]
+
+  const entries = raw.map((r) => ({
+    no: r.no,
+    raw: r.aid ? `arXiv:${r.aid}` : '',
+    title: r.title,
+    authors: r.authors,
+    year: r.year,
+    venue: r.aid ? 'arXiv' : '',
+    doi: '',
+    arxivId: r.aid,
+    abstract: r.aid ? '（假数据模式，摘要未接入）' : '',
+    parseStatus: 'ok',
+    parseError: '',
+    verified: true,
+    layers: {
+      existence: r.existence,
+      sourcesQueried: r.existence === 'not_found' ? 2 : 1,
+      support: { verdict: r.support, confidence: r.conf, reason: '假数据：预置结论' },
+      trace: { verdict: r.trace, confidence: r.conf, reason: '假数据：预置结论' },
+    },
+    humanState: null,
+    humanReason: '',
+    reviewer: '',
+    decidedAt: '',
+    evidence: null,
+  }))
+
+  // 角标位置按「哪一段里真的出现了这串 ID」来定，不要按条目号猜段落，
+  // 否则 indexOf 落空会退化成段首零宽插入，角标就跑到段首去了。
+  const citations = raw.map((r) => {
+    const needle = `arXiv:${r.aid}`
+    for (const p of paragraphs) {
+      const at = p.text.indexOf(needle)
+      if (at >= 0) {
+        return {
+          entryNo: r.no,
+          paragraphSeq: p.seq,
+          charStart: at,
+          charEnd: at + needle.length,
+        }
+      }
+    }
+    return { entryNo: r.no, paragraphSeq: 1, charStart: 0, charEnd: 0 }
+  })
+
+  return { question, paragraphs, citations, entries }
+}
+
 
 export const mockApi = {
   /** 骨架阶段只记身份，不做密码校验 */
@@ -53,9 +128,21 @@ export const mockApi = {
    * 一次性拉取启动数据。单机部署、稿件量在几十篇量级，
    * 启动时全量拉一次比每页各自请求简单得多，页面上也不用到处写 loading。
    */
-  async bootstrap() {
+  /**
+   * 一次性拉取启动数据。可见范围按角色收口，与后端 bootstrap 的参数语义一致：
+   * 读者只看问答，作者只看自己的投稿，编辑部看全部投稿，管理员看全量。
+   */
+  async bootstrap({ role = '', userId = 0 } = {}) {
     await delay(160)
-    return { manuscripts: clone(db.manuscripts), rule: { ...db.rule } }
+    let list = db.manuscripts
+    if (role === 'reader') {
+      list = db.qaSessions.map((x) => x.manuscript).filter((m) => !userId || m.ownerId === userId)
+    } else if (role === 'author') {
+      list = list.filter((m) => m.kind !== 'qa' && (!userId || m.ownerId === userId))
+    } else if (role === 'reviewer' || role === 'editor') {
+      list = list.filter((m) => m.kind !== 'qa')
+    }
+    return { manuscripts: clone(list), rule: { ...db.rule } }
   },
 
   /**
@@ -199,5 +286,131 @@ export const mockApi = {
     const ms = findMs(msId)
     const t = ms?.task || { state: 'idle', done: 0, total: 0, degraded: 0 }
     return { tasks: [{ taskId: 1, ...t, startedAt: '', finishedAt: '', error: '' }] }
+  },
+
+  /** 假数据版问答：直接返回预置答案与结论，不走检索也不调模型。 */
+  async ask({ question, topK = 5 } = {}) {
+    await delay(900)
+    const q = String(question || '').trim()
+    if (q.length < 2) throw new Error('问题太短')
+
+    const built = mockAnswer(q)
+    const seq = db.qaSessions.length + 1
+    const sessionId = seq
+    const manuscriptId = `Q-${String(seq).padStart(4, '0')}`
+    const at = stamp()
+    const citations = built.citations.map((c, i) => ({
+      no: c.entryNo,
+      kind: 'arxiv_id',
+      source: 'explicit_id',
+      display: `arXiv:${built.entries[i].arxivId}`,
+      arxivId: built.entries[i].arxivId,
+      title: built.entries[i].title,
+      paragraphSeq: c.paragraphSeq,
+      charStart: c.charStart,
+      charEnd: c.charEnd,
+    }))
+
+    const manuscript = {
+      id: manuscriptId,
+      kind: 'qa',
+      title: q.slice(0, 60),
+      authors: ['读者提问'],
+      ownerId: 5,
+      demo: true,
+      status: 'reviewing',
+      ruleVersion: db.rule.version,
+      currentVersion: 1,
+      versions: [{ no: 1, uploadedAt: at, entryCount: built.entries.length }],
+      issued: null,
+      returned: null,
+      task: { state: 'done', done: built.entries.length, total: built.entries.length, degraded: 0, startedAt: at, finishedAt: at },
+      paragraphs: built.paragraphs,
+      citations: built.citations,
+      entries: built.entries,
+    }
+
+    db.qaSessions.unshift({
+      session: {
+        sessionId, manuscriptId, question: q, topK,
+        granularity: 'doc', indexTag: 'mock', createdAt: at,
+      },
+      manuscript,
+    })
+
+    return {
+      sessionId,
+      manuscriptId,
+      question: q,
+      answer: built.paragraphs.map((p) => p.text).join('\n\n'),
+      paragraphs: built.paragraphs,
+      retrieved: built.entries.map((e, i) => ({
+        rank: i + 1,
+        arxivId: e.arxivId,
+        title: e.title,
+        score: Number((0.62 - i * 0.01).toFixed(3)),
+      })),
+      citations,
+      citationCount: citations.length,
+      task: { taskId: seq, state: 'done', done: citations.length, total: citations.length, degraded: 0, reused: false },
+      note: '',
+    }
+  },
+
+  async qaWarm() {
+    await delay(80)
+    return { ready: true, index: 'mock', granularity: 'doc', docs: 143, loadSeconds: 0, waitSeconds: 0 }
+  },
+
+  async qaList() {
+    await delay(80)
+    return { sessions: db.qaSessions.map((x) => clone(x.session)) }
+  },
+
+  async qaDetail(sessionId) {
+    await delay(80)
+    const hit = db.qaSessions.find((x) => x.session.sessionId === Number(sessionId))
+    if (!hit) throw new Error('问答记录不存在')
+    return { session: clone(hit.session), manuscript: clone(hit.manuscript) }
+  },
+
+  /** 假数据版审计日志：把条目上的判定记录和问答记录拼起来，字段与后端一致。 */
+  async audit({ limit = 200, action = '' } = {}) {
+    await delay(80)
+    const out = []
+    let id = 1
+    for (const m of db.manuscripts) {
+      for (const e of m.entries || []) {
+        for (const log of e.log || []) {
+          out.push({
+            id: id++,
+            at: log.at,
+            action: 'decide',
+            actionLabel: '人工判定',
+            user: log.reviewer || '—',
+            targetType: 'entry',
+            targetId: `${m.id}#${e.no}`,
+            detail: `条目 #${e.no} · 结论 ${log.state}${log.reason ? ' · ' + log.reason : ''}`,
+            ip: '127.0.0.1',
+          })
+        }
+      }
+    }
+    for (const q of db.qaSessions) {
+      out.push({
+        id: id++,
+        at: q.session.createdAt,
+        action: 'ask',
+        actionLabel: '提问',
+        user: '示例读者',
+        targetType: 'manuscript',
+        targetId: q.session.manuscriptId,
+        detail: `${q.session.question}（引用 ${q.manuscript.entries.length} 条）`,
+        ip: '127.0.0.1',
+      })
+    }
+    out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+    const list = action ? out.filter((x) => x.action === action) : out
+    return { logs: list.slice(0, limit) }
   },
 }

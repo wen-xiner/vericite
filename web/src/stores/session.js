@@ -8,6 +8,7 @@ const KEY_SESSION = 'vericite.session'
 
 // 骨架阶段一律用中性占位，不写任何真实姓名
 const FALLBACK_NAME = {
+  reader: '示例读者',
   author: '示例作者',
   reviewer: '示例核查员',
   editor: '示例终审编辑',

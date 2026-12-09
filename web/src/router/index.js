@@ -28,6 +28,12 @@ const routes = [
         redirect: () => homePathFor(localStorage.getItem('vericite.role')),
       },
       {
+        path: 'ask',
+        name: 'ask',
+        component: () => import('@/views/AskView.vue'),
+        meta: { title: '提问', roles: ['reader'] },
+      },
+      {
         path: 'manuscripts',
         name: 'manuscripts',
         component: () => import('@/views/ManuscriptListView.vue'),
