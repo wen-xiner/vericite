@@ -60,6 +60,7 @@ def seed(con: sqlite3.Connection) -> None:
             ("reviewer", "核查员"),
             ("editor", "终审编辑"),
             ("admin", "系统管理员"),
+            ("reader", "读者/研究者"),
         ],
     )
     users = [
@@ -67,6 +68,7 @@ def seed(con: sqlite3.Connection) -> None:
         ("example_reviewer", "示例核查员", "reviewer"),
         ("example_editor", "示例终审编辑", "editor"),
         ("example_admin", "示例管理员", "admin"),
+        ("example_reader", "示例读者", "reader"),
     ]
     for i, (uname, dname, role) in enumerate(users, start=1):
         con.execute(
@@ -100,14 +102,16 @@ def seed(con: sqlite3.Connection) -> None:
 
     # ---- 稿件与版本 ----
     con.execute(
-        "INSERT INTO manuscripts (id, title, authors_json, owner_id, status, rule_version, current_version_no, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO manuscripts (id, title, authors_json, owner_id, status, kind,"
+        " rule_version, current_version_no, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             "A-0142",
             "检索增强生成中的引用可靠性",
             json.dumps(["作者一", "作者二"], ensure_ascii=False),
             1,
             "reviewing",
+            "manuscript",
             "v3",
             2,
             "2026-11-24 09:12:00",
@@ -310,6 +314,18 @@ def check(con: sqlite3.Connection) -> None:
     print("\n== 待补录（解析失败）==")
     for no, err in q("SELECT no, parse_error FROM entries WHERE parse_status='failed'"):
         print(f"  #{no} {err}")
+
+    print("\n== 稿件类型 ==")
+    for kind, n in q("SELECT kind, COUNT(*) FROM manuscripts GROUP BY kind"):
+        print(f"  {kind:<12} {n}")
+
+    print("\n== 角色 ==")
+    for code, name in q("SELECT code, name FROM roles ORDER BY code"):
+        print(f"  {code:<10} {name}")
+
+    print("\n== 问答会话 ==")
+    n_qa = q("SELECT COUNT(*) FROM qa_sessions")[0][0]
+    print(f"  {n_qa} 条")
 
     print("\n== 正文引用 ↔ 条目 关联（▮ = 角标插入点）==")
     for seq, no, s, e, text in q(

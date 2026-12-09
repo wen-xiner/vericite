@@ -44,6 +44,8 @@ CREATE TABLE manuscripts (
   owner_id           INTEGER NOT NULL REFERENCES users(id),
   -- uploaded 待核验 / verifying 核验中 / reviewing 复核中 / reviewed 待签发 / issued 已签发
   status             TEXT    NOT NULL DEFAULT 'uploaded',
+  -- manuscript 投稿稿件 / qa 读者提问生成的答案（两者共用同一套核验链路）
+  kind               TEXT    NOT NULL DEFAULT 'manuscript',
   rule_version       TEXT    NOT NULL,
   current_version_no INTEGER NOT NULL DEFAULT 1,
   created_at         TEXT    NOT NULL,
@@ -52,6 +54,7 @@ CREATE TABLE manuscripts (
 
 CREATE INDEX idx_ms_owner  ON manuscripts(owner_id);
 CREATE INDEX idx_ms_status ON manuscripts(status);
+CREATE INDEX idx_ms_kind   ON manuscripts(kind);
 
 -- 同一稿件允许多次提交，旧版本保留；报告标注核验所依据的版本
 CREATE TABLE manuscript_versions (
@@ -119,6 +122,28 @@ CREATE TABLE citations (
 );
 
 CREATE INDEX idx_citations_entry ON citations(version_id, entry_no);
+
+-- ---------------------------------------------------------------------------
+-- 二·补、问答会话（读者/研究者线）
+-- 一次提问 = 一份 kind='qa' 的稿件 + 一个 version，核验链路完全复用
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE qa_sessions (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  -- 原始问题全文；manuscripts.title 存截断版，用于列表展示
+  question      TEXT    NOT NULL,
+  -- 检索配置：与第 4.4 节消融维度对齐，事后能复现这一问用的是哪套参数
+  granularity   TEXT    NOT NULL DEFAULT 'doc',   -- doc 摘要级 / chunk 全文级
+  top_k         INTEGER NOT NULL DEFAULT 10,
+  rerank        INTEGER NOT NULL DEFAULT 0,       -- 0 关 / 1 开
+  index_tag     TEXT,                             -- 如 bge-m3-title_abstract
+  -- 1:1 绑定虚拟稿件；将来做多轮要改成 session→turns 结构
+  manuscript_id TEXT    NOT NULL UNIQUE REFERENCES manuscripts(id) ON DELETE CASCADE,
+  created_at    TEXT    NOT NULL
+);
+
+CREATE INDEX idx_qa_user ON qa_sessions(user_id, created_at);
 
 -- ---------------------------------------------------------------------------
 -- 三、核验任务与三层结果（五·算法层、服务层）
