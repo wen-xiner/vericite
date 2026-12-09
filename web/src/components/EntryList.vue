@@ -47,6 +47,15 @@ function originLabel(e) {
   return '待判'
 }
 
+/** 作者列表可能有七八个人，全列出来会把条目行撑成三行，只留前两个 */
+function shortAuthors(a) {
+  const raw = (a || '').trim()
+  if (!raw) return '作者未解析'
+  const parts = raw.split(/[,，;；]/).map((s) => s.trim()).filter(Boolean)
+  if (parts.length <= 2) return raw
+  return `${parts[0]}, ${parts[1]} 等`
+}
+
 async function scrollTo(no) {
   await nextTick()
   rowEls.value[no]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -75,9 +84,9 @@ watch(() => props.selectedNo, (no) => {
       >
         <span class="no">#{{ e.no }}</span>
         <span class="mid">
-          <span class="ttl">{{ e.title || e.raw }}</span>
+          <span class="ttl" :title="e.title || e.raw">{{ e.title || e.raw }}</span>
           <span class="meta">
-            {{ e.authors || '作者未解析' }} · {{ e.year || '年份缺' }}
+            {{ shortAuthors(e.authors) }} · {{ e.year || '年份缺' }}
             <span class="dot">·</span>
             <span :class="e.origin === 'human' ? 'by-human' : 'by-machine'">{{ originLabel(e) }}</span>
             <span v-if="e.changed" class="changed" title="与机器初判不一致，已计入改判统计">改判</span>
