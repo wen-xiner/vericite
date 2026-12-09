@@ -36,7 +36,12 @@ async function request(path, { method = 'GET', body } = {}) {
 }
 
 export const httpApi = {
-  login: (role) => request('/api/auth/login', { method: 'POST', body: { role } }),
+  /** 账号密码登录。返回 { userId, name, role, roles } —— 不签发 token，见 README 的边界说明 */
+  login: ({ username, password }) =>
+    request('/api/auth/login', { method: 'POST', body: { username, password } }),
+
+  /** 自助注册，只开放 author / reader 两个角色 */
+  register: (payload) => request('/api/auth/register', { method: 'POST', body: payload }),
 
   /** role / userId 决定后端返回哪些稿件——可见范围在数据层收口，前端藏菜单不算隔离 */
   bootstrap: ({ role = '', userId = 0 } = {}) => {

@@ -14,13 +14,12 @@ const title = computed(() => route.meta.title || '')
 
 // 启动数据在这里拉一次；子页面直接读 store，不必各自处理加载态
 onMounted(async () => {
-  // 老会话只有 role、没有 userId 时补一次登录，否则作者身份判断会误判
+  // 老会话只有 role、没有 userId（改造前存下的），密码不落本地，没法自动恢复 ——
+  // 直接清掉回登录页，别让它带着半截身份继续跑
   if (session.role && !session.userId) {
-    try {
-      await session.login(session.role)
-    } catch {
-      /* 补不到就让接口层去拦，界面不因此卡住 */
-    }
+    session.logout()
+    router.replace({ name: 'login' })
+    return
   }
   store.bootstrap()
 })

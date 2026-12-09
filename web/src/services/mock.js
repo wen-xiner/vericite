@@ -34,13 +34,13 @@ function findEntry(ms, no) {
 }
 
 // 与 server/build_db.py 的种子账号一一对应，方便两边对拍
-const DEMO_USERS = {
-  author: { userId: 1, name: '示例作者' },
-  reviewer: { userId: 2, name: '示例核查员' },
-  editor: { userId: 3, name: '示例终审编辑' },
-  admin: { userId: 4, name: '示例管理员' },
-  reader: { userId: 5, name: '示例读者' },
-}
+const MOCK_USERS = [
+  { userId: 1, username: 'example_author', password: 'demo1234', name: '示例作者', role: 'author' },
+  { userId: 2, username: 'example_reviewer', password: 'demo1234', name: '示例核查员', role: 'reviewer' },
+  { userId: 3, username: 'example_editor', password: 'demo1234', name: '示例终审编辑', role: 'editor' },
+  { userId: 4, username: 'example_admin', password: 'demo1234', name: '示例管理员', role: 'admin' },
+  { userId: 5, username: 'example_reader', password: 'demo1234', name: '示例读者', role: 'reader' },
+]
 
 /**
  * 假数据版问答。答案里刻意放了一篇编造的文献（2409.99999），
@@ -116,12 +116,32 @@ function mockAnswer(question) {
 
 
 export const mockApi = {
-  /** 骨架阶段只记身份，不做密码校验 */
-  async login(role) {
-    await delay(80)
-    const u = DEMO_USERS[role]
-    if (!u) throw new Error(`没有角色为 ${role} 的账号`)
-    return { role, ...u }
+  /** 假数据版登录：在内存账号表里比对账号密码，行为与真后端一致（不签发 token） */
+  async login({ username = '', password = '' } = {}) {
+    await delay(220)
+    const u = MOCK_USERS.find((x) => x.username === username.trim() && x.password === password)
+    if (!u) throw new Error('账号或密码不正确')
+    return { userId: u.userId, name: u.name, role: u.role, roles: [u.role] }
+  },
+
+  /** 假数据版注册：写进内存账号表，注册完可直接登录 */
+  async register({ username = '', password = '', displayName = '', role = 'author' } = {}) {
+    await delay(260)
+    const name = username.trim()
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(name)) {
+      throw new Error('用户名只能包含字母、数字、下划线，长度 3–32 位')
+    }
+    if (password.length < 6) throw new Error('密码至少 6 位')
+    if (MOCK_USERS.some((x) => x.username === name)) throw new Error('用户名已被占用')
+    const u = {
+      userId: Math.max(...MOCK_USERS.map((x) => x.userId)) + 1,
+      username: name,
+      password,
+      name: displayName.trim() || name,
+      role,
+    }
+    MOCK_USERS.push(u)
+    return { userId: u.userId, name: u.name, role: u.role, roles: [u.role] }
   },
 
   /**

@@ -16,7 +16,13 @@ const routes = [
     path: '/login',
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
-    meta: { public: true, title: '选择身份' },
+    meta: { public: true, title: '登录' },
+  },
+  {
+    path: '/register',
+    name: 'register',
+    component: () => import('@/views/RegisterView.vue'),
+    meta: { public: true, title: '注册' },
   },
   {
     path: '/',
@@ -119,8 +125,9 @@ const router = createRouter({
 router.beforeEach((to) => {
   const role = localStorage.getItem('vericite.role')
   if (to.meta.public) {
-    // 已登录还去登录页，直接回首页
-    return role && to.name === 'login' ? homePathFor(role) : true
+    // 已登录还去登录/注册页，直接回首页
+    const home = role ? homePathFor(role) : null
+    return role && (to.name === 'login' || to.name === 'register') ? home : true
   }
   if (!role) return { name: 'login', query: { redirect: to.fullPath } }
 
